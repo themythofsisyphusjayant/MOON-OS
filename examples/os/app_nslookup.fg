@@ -1,0 +1,73 @@
+// nslookup — daily-ten 29 Nov 2026 (OS track).
+// Simulates `nslookup` against the fixed name server
+// 8.8.8.8 (Google Public DNS). Fixed table of name ->
+// address pairs; each query scans the table, prints the
+// non-authoritative answer when found, NXDOMAIN when
+// the scan finds nothing. Summary counts are computed
+// by the scan loop, not literals.
+// Fixed table:
+//   github.com   -> 140.82.121.4
+//   example.com  -> 93.184.216.34
+// Fixed queries: github.com, example.com, nosuch.invalid.
+// Expected stdout (hand-computed before the first run):
+//   Server:  8.8.8.8
+//   Address:  8.8.8.8#53
+//
+//   Non-authoritative answer:
+//   Name:  github.com
+//   Address: 140.82.121.4
+//
+//   Non-authoritative answer:
+//   Name:  example.com
+//   Address: 93.184.216.34
+//
+//   ** server can't find nosuch.invalid: NXDOMAIN
+//   3 queries, 2 answers, 1 NXDOMAIN
+fn num_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn main() {
+    let names: [str] = ["github.com", "example.com"];
+    let addrs: [str] = ["140.82.121.4", "93.184.216.34"];
+    let queries: [str] = ["github.com", "example.com", "nosuch.invalid"];
+    println("Server:  8.8.8.8");
+    println("Address:  8.8.8.8#53");
+    let mut answers: int = 0;
+    let mut nxdomain: int = 0;
+    let mut q: int = 0;
+    while q < len(queries) {
+        let mut found: int = 0;
+        let mut addr: str = "";
+        let mut i: int = 0;
+        while i < len(names) {
+            if names[i] == queries[q] {
+                found = 1;
+                addr = addrs[i];
+            }
+            i = i + 1;
+        }
+        println("");
+        if found == 1 {
+            println("Non-authoritative answer:");
+            println("Name:  " + queries[q]);
+            println("Address: " + addr);
+            answers = answers + 1;
+        } else {
+            println("** server can't find " + queries[q] + ": NXDOMAIN");
+            nxdomain = nxdomain + 1;
+        }
+        q = q + 1;
+    }
+    println(num_str(len(queries)) + " queries, " + num_str(answers) + " answers, " + num_str(nxdomain) + " NXDOMAIN");
+}

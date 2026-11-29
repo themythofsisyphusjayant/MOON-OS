@@ -1,0 +1,86 @@
+// ipcs — daily-ten 29 Nov 2026 (OS track).
+// Simulates `ipcs`: fixed IPC tables — 2 shared memory
+// segments, 1 semaphore array, 1 message queue. Prints
+// each section with its column header and one row per
+// entry (fields padded to 11 columns), then the summary
+// counts (2 shm, 1 sem, 1 msg, computed from the tables).
+// Fixed inputs:
+//   shm: 0x00000000 id 0 jayant 600 4096 bytes 1 nattch
+//   shm: 0x00001234 id 1 jayant 644 8192 bytes 2 nattch
+//   sem: 0x00005678 id 0 jayant 600 3 nsems
+//   msg: 0x00009abc id 0 jayant 644 0 used-bytes 0 messages
+// Expected stdout (hand-computed before the first run):
+//   ------ Shared Memory Segments --------
+//   key        shmid      owner      perms      bytes      nattch     status
+//   0x00000000 0          jayant     600        4096       1
+//   0x00001234 1          jayant     644        8192       2
+//   ------ Semaphore Arrays --------
+//   key        semid      owner      perms      nsems
+//   0x00005678 0          jayant     600        3
+//   ------ Message Queues --------
+//   key        msqid      owner      perms      used-bytes messages
+//   0x00009abc 0          jayant     644        0          0
+//   2 shm, 1 sem, 1 msg
+fn num_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn pad_to(s: str, w: int) -> str {
+    let mut out: str = s;
+    while len(out) < w {
+        out = out + " ";
+    }
+    return out;
+}
+
+fn main() {
+    let shm_keys: [str] = ["0x00000000", "0x00001234"];
+    let shm_ids: [int] = [0, 1];
+    let shm_owners: [str] = ["jayant", "jayant"];
+    let shm_perms: [int] = [600, 644];
+    let shm_bytes: [int] = [4096, 8192];
+    let shm_nattch: [int] = [1, 2];
+    let sem_keys: [str] = ["0x00005678"];
+    let sem_ids: [int] = [0];
+    let sem_owners: [str] = ["jayant"];
+    let sem_perms: [int] = [600];
+    let sem_nsems: [int] = [3];
+    let msg_keys: [str] = ["0x00009abc"];
+    let msg_ids: [int] = [0];
+    let msg_owners: [str] = ["jayant"];
+    let msg_perms: [int] = [644];
+    let msg_used: [int] = [0];
+    let msg_count: [int] = [0];
+    println("------ Shared Memory Segments --------");
+    println(pad_to("key", 11) + pad_to("shmid", 11) + pad_to("owner", 11) + pad_to("perms", 11) + pad_to("bytes", 11) + pad_to("nattch", 11) + "status");
+    let mut i: int = 0;
+    while i < len(shm_keys) {
+        println(pad_to(shm_keys[i], 11) + pad_to(num_str(shm_ids[i]), 11) + pad_to(shm_owners[i], 11) + pad_to(num_str(shm_perms[i]), 11) + pad_to(num_str(shm_bytes[i]), 11) + num_str(shm_nattch[i]));
+        i = i + 1;
+    }
+    println("------ Semaphore Arrays --------");
+    println(pad_to("key", 11) + pad_to("semid", 11) + pad_to("owner", 11) + pad_to("perms", 11) + "nsems");
+    i = 0;
+    while i < len(sem_keys) {
+        println(pad_to(sem_keys[i], 11) + pad_to(num_str(sem_ids[i]), 11) + pad_to(sem_owners[i], 11) + pad_to(num_str(sem_perms[i]), 11) + num_str(sem_nsems[i]));
+        i = i + 1;
+    }
+    println("------ Message Queues --------");
+    println(pad_to("key", 11) + pad_to("msqid", 11) + pad_to("owner", 11) + pad_to("perms", 11) + pad_to("used-bytes", 11) + "messages");
+    i = 0;
+    while i < len(msg_keys) {
+        println(pad_to(msg_keys[i], 11) + pad_to(num_str(msg_ids[i]), 11) + pad_to(msg_owners[i], 11) + pad_to(num_str(msg_perms[i]), 11) + pad_to(num_str(msg_used[i]), 11) + num_str(msg_count[i]));
+        i = i + 1;
+    }
+    println(num_str(len(shm_keys)) + " shm, " + num_str(len(sem_keys)) + " sem, " + num_str(len(msg_keys)) + " msg");
+}

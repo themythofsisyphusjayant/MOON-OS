@@ -1,0 +1,67 @@
+// sum — daily-ten 29 Nov 2026 (OS track).
+// Simulates `sum -r` (BSD) and `sum -s` (SysV) over three
+// fixed byte strings: "hello\n" [104, 101, 108, 108, 111, 10],
+// "Qasida\n" [81, 97, 115, 105, 100, 97, 10], and "" (empty).
+// BSD: c = ((c >> 1) + ((c & 1) << 15) + b) & 0xFFFF, start 0.
+// SysV: s = byte sum; c = (s & 0xFFFF) + ((s >> 16) & 0xFFFF);
+// c = (c & 0xFFFF) + (c >> 16). Blocks = ceil(len / 512).
+// Expected stdout (hand-computed in Python, cross-checked
+// against the system `sum` before the first run):
+//   BSD hello: 36979 1
+//   SysV hello: 542 1
+//   BSD Qasida: 7276 1
+//   SysV Qasida: 605 1
+//   BSD empty: 0 0
+//   SysV empty: 0 0
+//   3 inputs, 6 checksums
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn bsd_sum(bytes: [int], start: int, n: int) -> int {
+    let mut c: int = 0;
+    let mut i: int = 0;
+    while i < n {
+        let b: int = bytes[start + i];
+        c = (c >> 1) + ((c & 1) << 15) + b & 65535;
+        i = i + 1;
+    }
+    return c;
+}
+
+fn sysv_sum(bytes: [int], start: int, n: int) -> int {
+    let mut s: int = 0;
+    let mut i: int = 0;
+    while i < n {
+        s = s + bytes[start + i];
+        i = i + 1;
+    }
+    let mut c: int = (s & 65535) + (s >> 16 & 65535);
+    c = (c & 65535) + (c >> 16);
+    return c;
+}
+
+fn blocks(n: int) -> int {
+    return (n + 511) / 512;
+}
+
+fn main() {
+    let bytes: [int] = [104, 101, 108, 108, 111, 10, 81, 97, 115, 105, 100, 97, 10];
+    println("BSD hello: " + int_str(bsd_sum(bytes, 0, 6)) + " " + int_str(blocks(6)));
+    println("SysV hello: " + int_str(sysv_sum(bytes, 0, 6)) + " " + int_str(blocks(6)));
+    println("BSD Qasida: " + int_str(bsd_sum(bytes, 6, 7)) + " " + int_str(blocks(7)));
+    println("SysV Qasida: " + int_str(sysv_sum(bytes, 6, 7)) + " " + int_str(blocks(7)));
+    println("BSD empty: " + int_str(bsd_sum(bytes, 13, 0)) + " " + int_str(blocks(0)));
+    println("SysV empty: " + int_str(sysv_sum(bytes, 13, 0)) + " " + int_str(blocks(0)));
+    println("3 inputs, 6 checksums");
+}

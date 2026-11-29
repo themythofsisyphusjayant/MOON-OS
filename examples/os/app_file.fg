@@ -1,0 +1,62 @@
+// file — daily-ten 29 Nov 2026 (OS track).
+// Simulates `file`: 8 fixed files, each with a name and a
+// guessed type from a fixed name/extension table. Prints one
+// line per file (`name: type`), then a summary line with the
+// category counts (hand-verified: 4 text, 1 image, 1
+// executable, 1 archive, 1 data), then a lookup line for
+// "photo.png" and a not-found line for "missing.xyz".
+// Fixed table:
+//   README.md    ASCII text
+//   photo.png    PNG image data
+//   app.elf      ELF 64-bit LSB executable
+//   data.csv     CSV text
+//   notes.txt    ASCII text
+//   kernel.bin   data
+//   script.fg    Qasida source
+//   archive.tar  POSIX tar archive
+// Expected stdout (hand-computed before the first run):
+//   README.md: ASCII text
+//   photo.png: PNG image data
+//   app.elf: ELF 64-bit LSB executable
+//   data.csv: CSV text
+//   notes.txt: ASCII text
+//   kernel.bin: data
+//   script.fg: Qasida source
+//   archive.tar: POSIX tar archive
+//   8 files, 4 text, 1 image, 1 executable, 1 archive, 1 data
+//   photo.png: PNG image data
+//   missing.xyz: cannot open (No such file or directory)
+fn main() {
+    let names: [str] = ["README.md", "photo.png", "app.elf", "data.csv", "notes.txt", "kernel.bin", "script.fg", "archive.tar"];
+    let types: [str] = ["ASCII text", "PNG image data", "ELF 64-bit LSB executable", "CSV text", "ASCII text", "data", "Qasida source", "POSIX tar archive"];
+    let mut i: int = 0;
+    while i < len(names) {
+        println(names[i] + ": " + types[i]);
+        i = i + 1;
+    }
+    println("8 files, 4 text, 1 image, 1 executable, 1 archive, 1 data");
+    let mut found: int = 0;
+    i = 0;
+    while i < len(names) {
+        if names[i] == "photo.png" {
+            println(names[i] + ": " + types[i]);
+            found = 1;
+        }
+        i = i + 1;
+    }
+    if found == 0 {
+        println("photo.png: cannot open (No such file or directory)");
+    }
+    found = 0;
+    i = 0;
+    while i < len(names) {
+        if names[i] == "missing.xyz" {
+            println(names[i] + ": " + types[i]);
+            found = 1;
+        }
+        i = i + 1;
+    }
+    if found == 0 {
+        println("missing.xyz: cannot open (No such file or directory)");
+    }
+}

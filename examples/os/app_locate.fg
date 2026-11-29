@@ -1,0 +1,68 @@
+// locate — daily-ten 29 Nov 2026 (OS track).
+// Simulates `locate` over a fixed database of 10 paths.
+// Three fixed substring queries, in database order:
+//   "report" matches /home/jayant/report.pdf and
+//   /home/jayant/report-draft.pdf (2 matches);
+//   "qasida" matches /usr/bin/qasida (1 match);
+//   "zzz" matches nothing (0 matches).
+// Matching is a plain case-sensitive substring search
+// (scan loop over substr, as in app_grep/app_pgrep).
+// Expected stdout (hand-computed before the first run):
+//   /home/jayant/report.pdf
+//   /home/jayant/report-draft.pdf
+//   2 matches for 'report'
+//   /usr/bin/qasida
+//   1 match for 'qasida'
+//   0 matches for 'zzz'
+fn num_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn contains(hay: str, needle: str) -> bool {
+    if len(needle) == 0 {
+        return true;
+    }
+    let mut i: int = 0;
+    while i + len(needle) <= len(hay) {
+        if substr(hay, i, len(needle)) == needle {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn query(db: [str], q: str) -> int {
+    let mut found: int = 0;
+    let mut i: int = 0;
+    while i < len(db) {
+        if contains(db[i], q) {
+            println(db[i]);
+            found = found + 1;
+        }
+        i = i + 1;
+    }
+    if found == 1 {
+        println(num_str(found) + " match for '" + q + "'");
+    } else {
+        println(num_str(found) + " matches for '" + q + "'");
+    }
+    return found;
+}
+
+fn main() {
+    let db: [str] = ["/home/jayant/notes.txt", "/home/jayant/report.pdf", "/home/jayant/photo.png", "/usr/bin/qasida", "/usr/lib/libm.so.6", "/etc/hostname", "/home/jayant/.config/app.conf", "/var/log/syslog", "/home/jayant/report-draft.pdf", "/tmp/build.log"];
+    query(db, "report");
+    query(db, "qasida");
+    query(db, "zzz");
+}

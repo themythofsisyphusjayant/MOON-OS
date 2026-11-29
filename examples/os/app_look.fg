@@ -1,0 +1,53 @@
+// look — daily-ten 29 Nov 2026 (OS track).
+// Simulates `look`: prints the lines of a fixed word list
+// that begin with a given prefix, then the match count.
+// Fixed word list (12 words): apple, application, apply,
+// banana, band, bandwidth, cat, catalog, dog, door,
+// apple-pie, zebra. Prefixes tried in order: "app",
+// "ban", "zzz". Matching is a plain case-sensitive
+// prefix test, done by a hand-rolled per-character
+// scan loop (substr, one char at a time), not a
+// stdlib prefix helper.
+// Expected stdout (hand-computed before the first run):
+//   apple
+//   application
+//   apply
+//   apple-pie
+//   4 lines for 'app'
+//   banana
+//   band
+//   bandwidth
+//   3 lines for 'ban'
+//   0 lines for 'zzz'
+fn main() {
+    let words: [str] = ["apple", "application", "apply", "banana", "band", "bandwidth", "cat", "catalog", "dog", "door", "apple-pie", "zebra"];
+    let prefixes: [str] = ["app", "ban", "zzz"];
+    let mut p: int = 0;
+    while p < len(prefixes) {
+        let prefix: str = prefixes[p];
+        let mut count: int = 0;
+        let mut i: int = 0;
+        while i < len(words) {
+            let word: str = words[i];
+            let mut ok: bool = true;
+            if len(word) < len(prefix) {
+                ok = false;
+            } else {
+                let mut j: int = 0;
+                while j < len(prefix) {
+                    if substr(word, j, 1) != substr(prefix, j, 1) {
+                        ok = false;
+                    }
+                    j = j + 1;
+                }
+            }
+            if ok {
+                println(word);
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        println(count, "lines for '" + prefix + "'");
+        p = p + 1;
+    }
+}

@@ -1,0 +1,53 @@
+// mktemp — daily-ten 29 Nov 2026 (OS track).
+// Simulates `mktemp`: generates deterministic temp names from
+// fixed templates by replacing each X with the next digit of
+// the fixed sequence "481516", reused from the start for every
+// name (an 8-X run takes "481516" + "48"). Prints one line per
+// generated name in template order, then the summary
+// "3 names, 0 collisions". A template with no X's is printed
+// unchanged, then the line "1 unchanged".
+// Fixed templates:
+//   "/tmp/tmp.XXXXXXXX"      -> "/tmp/tmp.48151648"
+//   "/tmp/qasida-XXXXXX.log" -> "/tmp/qasida-481516.log"
+//   "build-XXXXXX"           -> "build-481516"
+//   "plain.txt"              -> "plain.txt" (unchanged)
+// Expected stdout (hand-computed before the first run):
+//   /tmp/tmp.48151648
+//   /tmp/qasida-481516.log
+//   build-481516
+//   3 names, 0 collisions
+//   plain.txt
+//   1 unchanged
+fn gen(template: str) -> str {
+    let digits: str = "481516";
+    let mut out: str = "";
+    let mut i: int = 0;
+    let mut j: int = 0;
+    while i < len(template) {
+        if template[i] == "X" {
+            out = out + digits[j];
+            j = j + 1;
+            if j == len(digits) {
+                j = 0;
+            }
+        } else {
+            out = out + template[i];
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    let templates: [str] = ["/tmp/tmp.XXXXXXXX", "/tmp/qasida-XXXXXX.log", "build-XXXXXX"];
+    let mut i: int = 0;
+    let mut count: int = 0;
+    while i < len(templates) {
+        println(gen(templates[i]));
+        count = count + 1;
+        i = i + 1;
+    }
+    println(count, "names, 0 collisions");
+    println(gen("plain.txt"));
+    println("1 unchanged");
+}

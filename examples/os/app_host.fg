@@ -1,0 +1,72 @@
+// host — daily-ten 29 Nov 2026 (OS track).
+// Simulates `host`: 6 fixed hostnames, each with one IPv4
+// address, looked up from a fixed table. Prints one line per
+// host (`name has address ip`) in table order, then the
+// host count with the local/remote split (1 local: the only
+// 127.* address; 5 remote — computed by a scan loop, not a
+// literal), then a lookup line for the fixed query
+// "github.com" and a not-found line for "nosuch.invalid".
+// Fixed table:
+//   localhost    127.0.0.1
+//   imsec.ac.in  103.21.164.5
+//   github.com   140.82.121.4
+//   kaggle.com   104.18.32.7
+//   uopeople.edu 104.26.10.12
+//   example.com  93.184.216.34
+// Expected stdout (hand-computed before the first run):
+//   localhost has address 127.0.0.1
+//   imsec.ac.in has address 103.21.164.5
+//   github.com has address 140.82.121.4
+//   kaggle.com has address 104.18.32.7
+//   uopeople.edu has address 104.26.10.12
+//   example.com has address 93.184.216.34
+//   6 hosts, 1 local, 5 remote
+//   github.com has address 140.82.121.4
+//   nosuch.invalid: Host not found
+fn main() {
+    let names: [str] = ["localhost", "imsec.ac.in", "github.com", "kaggle.com", "uopeople.edu", "example.com"];
+    let ips: [str] = ["127.0.0.1", "103.21.164.5", "140.82.121.4", "104.18.32.7", "104.26.10.12", "93.184.216.34"];
+    let mut i: int = 0;
+    while i < len(names) {
+        println(names[i] + " has address " + ips[i]);
+        i = i + 1;
+    }
+    let mut local: int = 0;
+    i = 0;
+    while i < len(ips) {
+        if starts_with(ips[i], "127.") {
+            local = local + 1;
+        }
+        i = i + 1;
+    }
+    let remote: int = len(names) - local;
+    println(len(names), "hosts,", local, "local,", remote, "remote");
+    let query: str = "github.com";
+    let mut found: int = -1;
+    i = 0;
+    while i < len(names) {
+        if names[i] == query {
+            found = i;
+        }
+        i = i + 1;
+    }
+    if found >= 0 {
+        println(names[found] + " has address " + ips[found]);
+    } else {
+        println(query + ": Host not found");
+    }
+    let missing: str = "nosuch.invalid";
+    let mut found2: int = -1;
+    i = 0;
+    while i < len(names) {
+        if names[i] == missing {
+            found2 = i;
+        }
+        i = i + 1;
+    }
+    if found2 >= 0 {
+        println(names[found2] + " has address " + ips[found2]);
+    } else {
+        println(missing + ": Host not found");
+    }
+}

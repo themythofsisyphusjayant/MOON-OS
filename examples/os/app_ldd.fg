@@ -1,0 +1,63 @@
+// ldd — daily-ten 29 Nov 2026 (OS track).
+// Simulates `ldd qasida`: 4 fixed shared libraries, each
+// with a name, a path and a load address, printed in table
+// order (`<tab><name> => <path> (<addr>)`), then the loader
+// line (`<tab>/lib64/ld-linux-x86-64.so.2 (0x...)`), then
+// the summary (4 shared libraries, 1 loader — the library
+// count computed from the table, not a literal), then a
+// lookup line for the fixed query "libssl.so.3" and a
+// not-found line for "libmissing.so.1".
+// Fixed table:
+//   libm.so.6      /lib/x86_64-linux-gnu/libm.so.6      0x00007f1a2b3c4000
+//   libssl.so.3    /lib/x86_64-linux-gnu/libssl.so.3    0x00007f1a2b2a1000
+//   libcrypto.so.3 /lib/x86_64-linux-gnu/libcrypto.so.3 0x00007f1a2b0000000
+//   libc.so.6      /lib/x86_64-linux-gnu/libc.so.6      0x00007f1a2ac000000
+// Expected stdout (hand-computed before the first run):
+// 	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f1a2b3c4000)
+// 	libssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x00007f1a2b2a1000)
+// 	libcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x00007f1a2b0000000)
+// 	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f1a2ac000000)
+// 	/lib64/ld-linux-x86-64.so.2 (0x00007f1a2b3e9000)
+//   4 shared libraries, 1 loader
+//   libssl.so.3 => /lib/x86_64-linux-gnu/libssl.so.3 (0x00007f1a2b2a1000)
+//   libmissing.so.1: not found
+fn main() {
+    let names: [str] = ["libm.so.6", "libssl.so.3", "libcrypto.so.3", "libc.so.6"];
+    let paths: [str] = ["/lib/x86_64-linux-gnu/libm.so.6", "/lib/x86_64-linux-gnu/libssl.so.3", "/lib/x86_64-linux-gnu/libcrypto.so.3", "/lib/x86_64-linux-gnu/libc.so.6"];
+    let addrs: [str] = ["0x00007f1a2b3c4000", "0x00007f1a2b2a1000", "0x00007f1a2b0000000", "0x00007f1a2ac000000"];
+    let mut i: int = 0;
+    while i < len(names) {
+        println("\t" + names[i] + " => " + paths[i] + " (" + addrs[i] + ")");
+        i = i + 1;
+    }
+    println("\t/lib64/ld-linux-x86-64.so.2 (0x00007f1a2b3e9000)");
+    println(len(names), "shared libraries,", 1, "loader");
+    let query: str = "libssl.so.3";
+    let mut found: int = -1;
+    i = 0;
+    while i < len(names) {
+        if names[i] == query {
+            found = i;
+        }
+        i = i + 1;
+    }
+    if found >= 0 {
+        println(names[found] + " => " + paths[found] + " (" + addrs[found] + ")");
+    } else {
+        println(query + ": not found");
+    }
+    let missing: str = "libmissing.so.1";
+    let mut found2: int = -1;
+    i = 0;
+    while i < len(names) {
+        if names[i] == missing {
+            found2 = i;
+        }
+        i = i + 1;
+    }
+    if found2 >= 0 {
+        println(names[found2] + " => " + paths[found2] + " (" + addrs[found2] + ")");
+    } else {
+        println(missing + ": not found");
+    }
+}

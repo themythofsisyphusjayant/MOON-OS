@@ -1,0 +1,66 @@
+// lastb — daily-ten 29 Nov 2026 (OS track).
+// Simulates `lastb`: 5 fixed failed-login rows, each with
+// a user, a tty, a host and a time. Prints one line per row
+// (`user tty host time`), then a summary line with the total
+// and the per-user counts (computed by scan loops, not
+// literals), then a lookup line for a fixed query user.
+// Fixed inputs:
+//   root   tty1 192.168.1.10 Nov 28 09:14
+//   admin  tty2 10.0.0.5     Nov 28 09:31
+//   jayant tty1 192.168.1.20 Nov 28 10:02
+//   root   tty3 203.0.113.7  Nov 29 08:47
+//   guest  tty2 10.0.0.9     Nov 29 09:05
+// Expected stdout (hand-computed before the first run):
+//   root tty1 192.168.1.10 Nov 28 09:14
+//   admin tty2 10.0.0.5 Nov 28 09:31
+//   jayant tty1 192.168.1.20 Nov 28 10:02
+//   root tty3 203.0.113.7 Nov 29 08:47
+//   guest tty2 10.0.0.9 Nov 29 09:05
+//   5 failed logins, 2 root, 1 admin, 1 jayant, 1 guest
+//   root: 2 failed logins
+//   nobody: 0 failed logins
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn count_for(users: [str], name: str) -> int {
+    let mut c: int = 0;
+    let mut i: int = 0;
+    while i < len(users) {
+        if users[i] == name {
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+    return c;
+}
+
+fn main() {
+    let users: [str] = ["root", "admin", "jayant", "root", "guest"];
+    let ttys: [str] = ["tty1", "tty2", "tty1", "tty3", "tty2"];
+    let hosts: [str] = ["192.168.1.10", "10.0.0.5", "192.168.1.20", "203.0.113.7", "10.0.0.9"];
+    let times: [str] = ["Nov 28 09:14", "Nov 28 09:31", "Nov 28 10:02", "Nov 29 08:47", "Nov 29 09:05"];
+    let mut i: int = 0;
+    while i < len(users) {
+        println(users[i] + " " + ttys[i] + " " + hosts[i] + " " + times[i]);
+        i = i + 1;
+    }
+    let total: int = len(users);
+    let root_n: int = count_for(users, "root");
+    let admin_n: int = count_for(users, "admin");
+    let jayant_n: int = count_for(users, "jayant");
+    let guest_n: int = count_for(users, "guest");
+    println(int_str(total) + " failed logins, " + int_str(root_n) + " root, " + int_str(admin_n) + " admin, " + int_str(jayant_n) + " jayant, " + int_str(guest_n) + " guest");
+    println("root: " + int_str(count_for(users, "root")) + " failed logins");
+    println("nobody: " + int_str(count_for(users, "nobody")) + " failed logins");
+}
