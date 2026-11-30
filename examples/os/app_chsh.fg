@@ -1,0 +1,68 @@
+// chsh — daily-ten 30 Nov 2026 (OS track).
+// Simulates `chsh -s <shell> <user>` (change login shell)
+// over a fixed request table, checked against the real
+// /etc/shells on this system (read 30 Nov 2026):
+//   /bin/sh, /usr/bin/sh, /bin/bash, /usr/bin/bash,
+//   /bin/rbash, /usr/bin/rbash, /usr/bin/dash, /usr/bin/tmux,
+//   /bin/zsh, /usr/bin/zsh (listed twice in the real file).
+// Requests: root -> /bin/bash, jayant -> /bin/zsh,
+// guest -> /bin/false, nobody -> /bin/nonexistent-shell,
+// daemon -> /usr/bin/fish.
+// A listed shell prints the success line; an unlisted one
+// prints the error line. Error wording is the app's wording
+// ("chsh: <shell>: not listed in /etc/shells"): the exact
+// live wording could not be verified on this system, because
+// as root chsh bypasses the /etc/shells check and only warns
+// ("chsh: Warning: /bin/nonexistent-shell does not exist"),
+// so no live chsh change was attempted.
+// Expected stdout:
+//   chsh: changed shell for root to /bin/bash
+//   chsh: changed shell for jayant to /bin/zsh
+//   chsh: /bin/false: not listed in /etc/shells
+//   chsh: /bin/nonexistent-shell: not listed in /etc/shells
+//   chsh: /usr/bin/fish: not listed in /etc/shells
+//   2 shells changed, 3 errors
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn is_valid_shell(shell: str, valid: [str], n: int) -> bool {
+    let mut i: int = 0;
+    while i < n {
+        if valid[i] == shell {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn main() {
+    let valid: [str] = ["/bin/sh", "/usr/bin/sh", "/bin/bash", "/usr/bin/bash", "/bin/rbash", "/usr/bin/rbash", "/usr/bin/dash", "/usr/bin/tmux", "/bin/zsh", "/usr/bin/zsh"];
+    let users: [str] = ["root", "jayant", "guest", "nobody", "daemon"];
+    let shells: [str] = ["/bin/bash", "/bin/zsh", "/bin/false", "/bin/nonexistent-shell", "/usr/bin/fish"];
+    let mut changed: int = 0;
+    let mut errors: int = 0;
+    let mut i: int = 0;
+    while i < len(users) {
+        if is_valid_shell(shells[i], valid, len(valid)) {
+            println("chsh: changed shell for " + users[i] + " to " + shells[i]);
+            changed = changed + 1;
+        } else {
+            println("chsh: " + shells[i] + ": not listed in /etc/shells");
+            errors = errors + 1;
+        }
+        i = i + 1;
+    }
+    println(int_str(changed) + " shells changed, " + int_str(errors) + " errors");
+}

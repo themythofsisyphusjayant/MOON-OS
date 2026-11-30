@@ -1,0 +1,72 @@
+// realpath — daily-ten 30 Nov 2026 (OS track).
+// Simulates `realpath` (canonical path resolution) over a fixed
+// table of six input paths: collapse duplicate slashes, drop `.`
+// components, resolve `..` lexically (pop the last component;
+// a `..` at the root stays at the root). No symlinks, no
+// filesystem access — pure lexical resolution, like `realpath -m`.
+// Rule for relative inputs: resolved against the fixed cwd
+// "/home/user" (real `realpath` without -m fails on nonexistent
+// paths, so the cwd is fixed here instead of probed).
+// Table (each value hand-resolved, then verified against the
+// system `realpath -m` before the first run):
+//   /home/user/docs/../docs/report.txt -> /home/user/docs/report.txt
+//   /home/user/./docs/./notes.txt     -> /home/user/docs/notes.txt
+//   //etc//passwd                     -> /etc/passwd
+//   /usr/bin/../lib/x86_64-linux-gnu/ -> /usr/lib/x86_64-linux-gnu
+//   /a/b/c/../../d                    -> /a/d
+//   relative/path/../file.txt         -> /home/user/relative/file.txt
+// Expected stdout:
+//   /home/user/docs/report.txt
+//   /home/user/docs/notes.txt
+//   /etc/passwd
+//   /usr/lib/x86_64-linux-gnu
+//   /a/d
+//   /home/user/relative/file.txt
+//   6 paths resolved
+fn resolve(path: str) -> str {
+    let mut full: str = path;
+    if !starts_with(path, "/") {
+        full = "/home/user/" + path;
+    }
+    let parts: [str] = split(full, "/");
+    let mut out: [str] = [];
+    let mut i: int = 0;
+    while i < len(parts) {
+        let p: str = parts[i];
+        if p == ".." {
+            if len(out) > 0 {
+                let mut kept: [str] = [];
+                let mut j: int = 0;
+                while j < len(out) - 1 {
+                    push(kept, out[j]);
+                    j = j + 1;
+                }
+                out = kept;
+            }
+        } else if p != "" && p != "." {
+            push(out, p);
+        }
+        i = i + 1;
+    }
+    if len(out) == 0 {
+        return "/";
+    }
+    return "/" + join(out, "/");
+}
+
+fn main() {
+    let paths: [str] = [
+        "/home/user/docs/../docs/report.txt",
+        "/home/user/./docs/./notes.txt",
+        "//etc//passwd",
+        "/usr/bin/../lib/x86_64-linux-gnu/",
+        "/a/b/c/../../d",
+        "relative/path/../file.txt",
+    ];
+    let mut i: int = 0;
+    while i < len(paths) {
+        println(resolve(paths[i]));
+        i = i + 1;
+    }
+    println("6 paths resolved");
+}

@@ -1,0 +1,58 @@
+// install — daily-ten 30 Nov 2026 (OS track).
+// Simulates `install -m <mode> src dest` (copy files with a mode)
+// over a fixed table of five (source, destination, mode) rows.
+// Modes are validated: a leading 0 plus 3 octal digits, 000-777. An
+// invalid mode would print `install: bad mode` — all five rows
+// below are valid, so no error line appears.
+// Expected stdout:
+//   install: src/app.bin -> /usr/local/bin/app.bin (mode 0755)
+//   install: src/app.conf -> /etc/app/app.conf (mode 0644)
+//   install: src/helper.sh -> /usr/local/bin/helper.sh (mode 0755)
+//   install: src/data.txt -> /usr/share/app/data.txt (mode 0644)
+//   install: src/secret.key -> /etc/app/secret.key (mode 0600)
+//   5 files installed
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn oct_digit(c: str) -> bool {
+    return c == "0" || c == "1" || c == "2" || c == "3" || c == "4" || c == "5" || c == "6" || c == "7";
+}
+
+fn mode_ok(m: str) -> bool {
+    if substr(m, 0, 1) != "0" {
+        return false;
+    }
+    if substr(m, 4, 1) != "" {
+        return false;
+    }
+    return oct_digit(substr(m, 1, 1)) && oct_digit(substr(m, 2, 1)) && oct_digit(substr(m, 3, 1));
+}
+
+fn main() {
+    let src: [str] = ["src/app.bin", "src/app.conf", "src/helper.sh", "src/data.txt", "src/secret.key"];
+    let dst: [str] = ["/usr/local/bin/app.bin", "/etc/app/app.conf", "/usr/local/bin/helper.sh", "/usr/share/app/data.txt", "/etc/app/secret.key"];
+    let mode: [str] = ["0755", "0644", "0755", "0644", "0600"];
+    let mut i: int = 0;
+    let mut n: int = 0;
+    while i < 5 {
+        if mode_ok(mode[i]) {
+            println("install: " + src[i] + " -> " + dst[i] + " (mode " + mode[i] + ")");
+            n = n + 1;
+        } else {
+            println("install: bad mode");
+        }
+        i = i + 1;
+    }
+    println(int_str(n) + " files installed");
+}

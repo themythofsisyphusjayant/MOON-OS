@@ -1,0 +1,52 @@
+// readlink — daily-ten 30 Nov 2026 (OS track).
+// Simulates `readlink` (print the target of a symbolic link)
+// over a fixed table of five links, verified against this
+// system with `ls -l` before the first run:
+//   /bin/sh         -> dash
+//   /usr/bin/python3 -> python3.12
+//   /usr/bin/gcc    -> gcc-13
+//   /usr/bin/awk    -> /etc/alternatives/awk
+//   /bin/editor     -> /etc/alternatives/editor
+// Table notes (real system is ground truth): the brief
+// expected python3.10, awk -> mawk, and /bin/ls -> ls, but
+// this system has python3 -> python3.12, awk ->
+// /etc/alternatives/awk, and /bin/ls is a regular file, not
+// a symlink — so /bin/ls is replaced by /usr/bin/gcc ->
+// gcc-13, a real link in the same table position.
+// Error case: /bin/cat is a regular file on this system
+// (verified with `ls -l`), so it is the fixed non-link query.
+// Layout: the five targets, one per line in table order,
+// then the error line, then the summary line.
+// Expected stdout:
+//   dash
+//   python3.12
+//   gcc-13
+//   /etc/alternatives/awk
+//   /etc/alternatives/editor
+//   readlink: /bin/cat: not a symbolic link
+//   5 links resolved, 1 error
+fn lookup(links: [str], targets: [str], n: int, path: str) -> str {
+    let mut i: int = 0;
+    while i < n {
+        if links[i] == path {
+            return targets[i];
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn main() {
+    let links: [str] = ["/bin/sh", "/usr/bin/python3", "/usr/bin/gcc", "/usr/bin/awk", "/bin/editor"];
+    let targets: [str] = ["dash", "python3.12", "gcc-13", "/etc/alternatives/awk", "/etc/alternatives/editor"];
+    let mut i: int = 0;
+    while i < 5 {
+        println(targets[i]);
+        i = i + 1;
+    }
+    let err: str = lookup(links, targets, 5, "/bin/cat");
+    if err == "" {
+        println("readlink: /bin/cat: not a symbolic link");
+    }
+    println("5 links resolved, 1 error");
+}

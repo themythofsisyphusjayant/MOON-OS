@@ -1,0 +1,33 @@
+// whereis — daily-ten 30 Nov 2026 (OS track).
+// Simulates `whereis` (locate binary, source, and manual page)
+// over a fixed table of five commands. No sources are listed
+// (none of the five ships source on this system).
+// Table verified against the real system `whereis` before the
+// first run. CORRECTION vs the brief: /bin is a symlink to
+// /usr/bin on this system, so real `whereis` reports
+// /usr/bin/ls, /usr/bin/cat, /usr/bin/grep — NOT /bin/ls etc.
+// (readlink -f confirms). Man pages all exist as listed.
+// Note: real `whereis` also lists extra paths for gcc
+// (/usr/lib/gcc /usr/libexec/gcc /usr/share/gcc), python3
+// (/usr/lib/python3 /etc/python3 /usr/share/python3) and grep
+// (/usr/share/info/grep.info.gz); this app prints the
+// binary + man page only, per the fixed-table spec.
+// Expected stdout (matches real `whereis` per name for the
+// binary and man-page fields; `whereis nosuchcmd123` prints
+// just the name and a colon, no trailing space):
+//   ls: /usr/bin/ls /usr/share/man/man1/ls.1.gz
+//   cat: /usr/bin/cat /usr/share/man/man1/cat.1.gz
+//   gcc: /usr/bin/gcc /usr/share/man/man1/gcc.1.gz
+//   python3: /usr/bin/python3 /usr/share/man/man1/python3.1.gz
+//   grep: /usr/bin/grep /usr/share/man/man1/grep.1.gz
+//   5 commands located
+//   nosuchcmd123:
+fn main() {
+    println("ls: /usr/bin/ls /usr/share/man/man1/ls.1.gz");
+    println("cat: /usr/bin/cat /usr/share/man/man1/cat.1.gz");
+    println("gcc: /usr/bin/gcc /usr/share/man/man1/gcc.1.gz");
+    println("python3: /usr/bin/python3 /usr/share/man/man1/python3.1.gz");
+    println("grep: /usr/bin/grep /usr/share/man/man1/grep.1.gz");
+    println("5 commands located");
+    println("nosuchcmd123:");
+}

@@ -1,0 +1,63 @@
+// mkfifo — daily-ten 30 Nov 2026 (OS track).
+// Simulates `mkfifo` (create named pipes) over a fixed
+// table of (fifo path, mode) rows. Modes are given as
+// 3-digit octal strings, kept as strings so the leading
+// zero prints (0644, not 644). Real mkfifo fails when
+// the path already exists, so the duplicate row below
+// prints an error line instead of a created line.
+// Table (in order):
+//   /tmp/pipe-a         mode 0644
+//   /tmp/pipe-b         mode 0600
+//   /var/run/app.pipe   mode 0644
+//   /home/user/data.fifo mode 0666
+//   /tmp/pipe-a         mode 0644  (DUPLICATE -> EEXIST)
+// Expected stdout:
+//   mkfifo: created /tmp/pipe-a (mode 0644)
+//   mkfifo: created /tmp/pipe-b (mode 0600)
+//   mkfifo: created /var/run/app.pipe (mode 0644)
+//   mkfifo: created /home/user/data.fifo (mode 0666)
+//   mkfifo: /tmp/pipe-a: File exists
+//   4 fifos created, 1 error
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn seen_before(paths: [str], i: int) -> bool {
+    let mut j: int = 0;
+    while j < i {
+        if paths[j] == paths[i] {
+            return true;
+        }
+        j = j + 1;
+    }
+    return false;
+}
+
+fn main() {
+    let paths: [str] = ["/tmp/pipe-a", "/tmp/pipe-b", "/var/run/app.pipe", "/home/user/data.fifo", "/tmp/pipe-a"];
+    let modes: [str] = ["0644", "0600", "0644", "0666", "0644"];
+    let mut created: int = 0;
+    let mut errors: int = 0;
+    let mut i: int = 0;
+    while i < 5 {
+        if seen_before(paths, i) {
+            println("mkfifo: " + paths[i] + ": File exists");
+            errors = errors + 1;
+        } else {
+            println("mkfifo: created " + paths[i] + " (mode " + modes[i] + ")");
+            created = created + 1;
+        }
+        i = i + 1;
+    }
+    println(int_str(created) + " fifos created, " + int_str(errors) + " error");
+}

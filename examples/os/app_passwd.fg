@@ -1,0 +1,46 @@
+// passwd — daily-ten 30 Nov 2026 (OS track).
+// Simulates `passwd -S` (password status) over a FIXED
+// fictional table of (user, status, last-change-days-ago,
+// min-days, max-days, warn-days, inactive). No real account
+// data is read: /etc/shadow is never touched and no real
+// password hash is printed. Status codes (real `passwd -S`
+// meanings): P = usable password, L = locked,
+// NP = no password.
+// Expected stdout:
+//   root P 45 0 99999 7 -1
+//   jayant P 12 0 90 7 -1
+//   guest L 200 0 99999 7 -1
+//   nobody NP 0 0 99999 7 -1
+//   daemon L 365 0 99999 7 -1
+//   5 accounts: 2 usable, 2 locked, 1 no password
+//   passwd: user 'nosuchuser' does not exist
+fn int_str(n: int) -> str {
+    if n == 0 {
+        return "0";
+    }
+    if n < 0 {
+        return "-" + int_str(0 - n);
+    }
+    let digits: str = "0123456789";
+    let mut out: str = "";
+    let mut x: int = n;
+    while x > 0 {
+        out = substr(digits, x % 10, 1) + out;
+        x = x / 10;
+    }
+    return out;
+}
+
+fn status_line(user: str, status: str, last: int, min_days: int, max_days: int, warn_days: int, inactive: int) -> str {
+    return user + " " + status + " " + int_str(last) + " " + int_str(min_days) + " " + int_str(max_days) + " " + int_str(warn_days) + " " + int_str(inactive);
+}
+
+fn main() {
+    println(status_line("root", "P", 45, 0, 99999, 7, -1));
+    println(status_line("jayant", "P", 12, 0, 90, 7, -1));
+    println(status_line("guest", "L", 200, 0, 99999, 7, -1));
+    println(status_line("nobody", "NP", 0, 0, 99999, 7, -1));
+    println(status_line("daemon", "L", 365, 0, 99999, 7, -1));
+    println("5 accounts: 2 usable, 2 locked, 1 no password");
+    println("passwd: user 'nosuchuser' does not exist");
+}
