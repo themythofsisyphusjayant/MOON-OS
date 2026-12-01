@@ -1,0 +1,17 @@
+// dice — daily-ten 1 Dec 2026 (OS track).
+// Five dice rolls from a fixed-seed LCG (glibc constants,
+// seed 42): x = (1103515245*x + 12345) % 2^31, die = x%6+1.
+// Rolls: 4, 3, 6, 5, 2. Sum: 20.
+fn main() {
+    let mut x: int = 42;
+    let mut sum: int = 0;
+    let mut i: int = 0;
+    while i < 5 {
+        x = (1103515245 * x + 12345) % 2147483648;
+        let die: int = x % 6 + 1;
+        println(die);
+        sum = sum + die;
+        i = i + 1;
+    }
+    println(sum);
+}

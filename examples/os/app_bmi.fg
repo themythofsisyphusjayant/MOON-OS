@@ -1,0 +1,41 @@
+// bmi — daily-ten 1 Dec 2026 (OS track).
+// Body-mass index for four fixed people, integer math:
+// bmi10 = weight_kg * 100000 / height_cm^2 (BMI x10, truncated).
+// 70kg/175cm -> 228 (22.8, normal); 90kg/180cm -> 277 (27.7,
+// overweight); 55kg/160cm -> 214 (21.4, normal);
+// 45kg/170cm -> 155 (15.5, underweight).
+fn bmi10(w: int, h: int) -> int {
+    return w * 100000 / (h * h);
+}
+
+fn category(b: int) -> str {
+    if b < 185 {
+        return "underweight";
+    }
+    if b < 250 {
+        return "normal";
+    }
+    if b < 300 {
+        return "overweight";
+    }
+    return "obese";
+}
+
+fn main() {
+    println(70);
+    println(175);
+    println(bmi10(70, 175));
+    println(category(bmi10(70, 175)));
+    println(90);
+    println(180);
+    println(bmi10(90, 180));
+    println(category(bmi10(90, 180)));
+    println(55);
+    println(160);
+    println(bmi10(55, 160));
+    println(category(bmi10(55, 160)));
+    println(45);
+    println(170);
+    println(bmi10(45, 170));
+    println(category(bmi10(45, 170)));
+}

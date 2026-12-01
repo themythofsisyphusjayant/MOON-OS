@@ -1,0 +1,32 @@
+// roman — daily-ten 1 Dec 2026 (OS track).
+// Integer to Roman numerals, greedy over the value table.
+// 2026 -> MMXXVI, 1994 -> MCMXCIV, 58 -> LVIII,
+// 9 -> IX, 4 -> IV.
+fn to_roman(n: int) -> str {
+    let values: [int] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    let symbols: [str] = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
+    let mut out: str = "";
+    let mut rest: int = n;
+    let mut i: int = 0;
+    while i < len(values) {
+        while rest >= values[i] {
+            out = out + symbols[i];
+            rest = rest - values[i];
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    println(2026);
+    println(to_roman(2026));
+    println(1994);
+    println(to_roman(1994));
+    println(58);
+    println(to_roman(58));
+    println(9);
+    println(to_roman(9));
+    println(4);
+    println(to_roman(4));
+}

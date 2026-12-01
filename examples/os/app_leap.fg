@@ -1,0 +1,56 @@
+// leap — daily-ten 1 Dec 2026 (OS track).
+// Leap years in 2000..2024: 2000, 2004, 2008, 2012, 2016,
+// 2020, 2024 — 7 in total. Then century checks: 1900 no,
+// 2000 yes, 2100 no, 2024 yes, 2023 no (1 = leap, 0 = not).
+fn is_leap(y: int) -> bool {
+    if y % 400 == 0 {
+        return true;
+    }
+    if y % 100 == 0 {
+        return false;
+    }
+    return y % 4 == 0;
+}
+
+fn main() {
+    let mut count: int = 0;
+    let mut y: int = 2000;
+    while y <= 2024 {
+        if is_leap(y) {
+            println(y);
+            count = count + 1;
+        }
+        y = y + 1;
+    }
+    println(count);
+    println(1900);
+    if is_leap(1900) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(2000);
+    if is_leap(2000) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(2100);
+    if is_leap(2100) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(2024);
+    if is_leap(2024) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(2023);
+    if is_leap(2023) {
+        println(1);
+    } else {
+        println(0);
+    }
+}

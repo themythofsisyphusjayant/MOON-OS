@@ -1,0 +1,29 @@
+// prime — daily-ten 1 Dec 2026 (OS track).
+// Primes up to 50 by trial division: 2, 3, 5, 7, 11, 13, 17,
+// 19, 23, 29, 31, 37, 41, 43, 47 — 15 primes in total.
+fn is_prime(n: int) -> bool {
+    if n < 2 {
+        return false;
+    }
+    let mut d: int = 2;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fn main() {
+    let mut count: int = 0;
+    let mut n: int = 2;
+    while n <= 50 {
+        if is_prime(n) {
+            println(n);
+            count = count + 1;
+        }
+        n = n + 1;
+    }
+    println(count);
+}

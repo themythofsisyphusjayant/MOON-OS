@@ -1,0 +1,30 @@
+// gcd — daily-ten 1 Dec 2026 (OS track).
+// Simulates `gcd`/`lcm` on four fixed pairs, Euclid's algorithm.
+// gcd(48,18)=6 lcm=144; gcd(100,35)=5 lcm=700;
+// gcd(17,13)=1 lcm=221; gcd(270,192)=6 lcm=8640.
+fn gcd(a: int, b: int) -> int {
+    let mut x: int = a;
+    let mut y: int = b;
+    while y != 0 {
+        let t: int = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+fn main() {
+    let a_vals: [int] = [48, 100, 17, 270];
+    let b_vals: [int] = [18, 35, 13, 192];
+    let mut i: int = 0;
+    while i < len(a_vals) {
+        let a: int = a_vals[i];
+        let b: int = b_vals[i];
+        let g: int = gcd(a, b);
+        println(a);
+        println(b);
+        println(g);
+        println(a / g * b);
+        i = i + 1;
+    }
+}

@@ -1,0 +1,18 @@
+// fib — daily-ten 1 Dec 2026 (OS track).
+// First 15 Fibonacci numbers (0, 1, 1, 2, 3, 5, 8, 13, 21,
+// 34, 55, 89, 144, 233, 377), then their sum, 986.
+fn main() {
+    let mut a: int = 0;
+    let mut b: int = 1;
+    let mut sum: int = 0;
+    let mut i: int = 0;
+    while i < 15 {
+        println(a);
+        sum = sum + a;
+        let t: int = a + b;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    println(sum);
+}
