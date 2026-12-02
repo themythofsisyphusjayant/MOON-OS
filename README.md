@@ -70,9 +70,9 @@ The kernels dominate the tree (18,088 of 24,319 lines); the 160 app sources are 
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
 | Daily app batches (13–20 Nov + 28 Nov–1 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 120 apps in 12 days
+### Daily app batches — 130 apps in 13 days
 
-One hundred and twenty of the 160 app sources landed 13–20 Nov and 28 Nov–1 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+One hundred and thirty of the 170 app sources landed 13–20 Nov and 28 Nov–2 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -88,6 +88,7 @@ One hundred and twenty of the 160 app sources landed 13–20 Nov and 28 Nov–1 
 | 29 Nov | file, host, ipcs, lastb, ldd, locate, look, mktemp, nslookup, sum |
 | 30 Nov | md5sum, sha256sum, readlink, realpath, whereis, install, mkfifo, mknod, passwd, chsh |
 | 1 Dec | gcd, fib, prime, caesar, roman, leap, binary, bubble, dice, bmi |
+| 2 Dec | factorial, palindrome, anagram, temp, interest, quadratic, matrix, reverse, vowel, hanoi |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -116,6 +117,8 @@ Fresh full standalone run, 29 Nov 2026 (same runner, `blackmoon-iso/daily-202611
 Fresh full standalone run, 30 Nov 2026 (same runner, `blackmoon-iso/daily-20261130/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 27.7 s** — the kernel suite is unchanged-green after the 30 Nov app batch. The 30 Nov batch itself is covered by its own test, `tests/test_daily_20261130_os.py` — **40 checks, 0 failures, both compilers** (md5sum, sha256sum, readlink, realpath, whereis, install, mkfifo, mknod, passwd, chsh).
 
 Fresh full standalone run, 1 Dec 2026 (same runner, `blackmoon-iso/daily-20261201/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 27.4 s** — the kernel suite is unchanged-green after the 1 Dec app batch. The 1 Dec batch itself is covered by its own test, `tests/test_daily_20261201_os.py` — **40 checks, 0 failures, both compilers** (gcd, fib, prime, caesar, roman, leap, binary, bubble, dice, bmi).
+
+Fresh full standalone run, 2 Dec 2026 (same runner, `blackmoon-iso/daily-20261202/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 26.7 s** — the kernel suite is unchanged-green after the 2 Dec app batch. The 2 Dec batch itself is covered by its own test, `tests/test_daily_20261202_os.py` — **40 checks, 0 failures, both compilers** (factorial, palindrome, anagram, temp, interest, quadratic, matrix, reverse, vowel, hanoi).
 
 ## Reproduce
 

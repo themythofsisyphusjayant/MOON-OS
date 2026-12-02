@@ -1,0 +1,25 @@
+// factorial — daily-ten 2 Dec 2026 (OS track).
+// Factorials 0!..10! by iteration, plus their sum.
+// 0!=1, 1!=1, 2!=2, 3!=6, 4!=24, 5!=120, 6!=720, 7!=5040,
+// 8!=40320, 9!=362880, 10!=3628800; sum 0!..10! = 4037914.
+fn fact(n: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 2;
+    while i <= n {
+        r = r * i;
+        i = i + 1;
+    }
+    return r;
+}
+
+fn main() {
+    let mut i: int = 0;
+    let mut sum: int = 0;
+    while i <= 10 {
+        let f: int = fact(i);
+        println(f);
+        sum = sum + f;
+        i = i + 1;
+    }
+    println(sum);
+}

@@ -1,0 +1,19 @@
+// reverse — daily-ten 2 Dec 2026 (OS track).
+// String reversal by mirrored substr. "hello" -> "olleh",
+// "qasida" -> "adisaq", "a" -> "a", "" -> "".
+fn reverse(s: str) -> str {
+    let mut out: str = "";
+    let mut i: int = len(s) - 1;
+    while i >= 0 {
+        out = out + substr(s, i, 1);
+        i = i - 1;
+    }
+    return out;
+}
+
+fn main() {
+    println(reverse("hello"));
+    println(reverse("qasida"));
+    println(reverse("a"));
+    println(reverse(""));
+}

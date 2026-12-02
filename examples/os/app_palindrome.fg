@@ -1,0 +1,35 @@
+// palindrome — daily-ten 2 Dec 2026 (OS track).
+// Palindrome checks: numbers by digit reversal, strings by
+// comparing mirrored characters. 121 yes, 123 no, 1221 yes,
+// 10 no; "racecar" yes, "hello" no, "a" yes, "" yes.
+fn is_pal_num(n: int) -> bool {
+    let mut x: int = n;
+    let mut rev: int = 0;
+    while x > 0 {
+        rev = rev * 10 + x % 10;
+        x = x / 10;
+    }
+    return rev == n;
+}
+
+fn is_pal_str(s: str) -> bool {
+    let mut i: int = 0;
+    while i < len(s) / 2 {
+        if substr(s, i, 1) != substr(s, len(s) - 1 - i, 1) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn main() {
+    println(is_pal_num(121));
+    println(is_pal_num(123));
+    println(is_pal_num(1221));
+    println(is_pal_num(10));
+    println(is_pal_str("racecar"));
+    println(is_pal_str("hello"));
+    println(is_pal_str("a"));
+    println(is_pal_str(""));
+}

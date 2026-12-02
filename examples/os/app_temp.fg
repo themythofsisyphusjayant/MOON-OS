@@ -1,0 +1,23 @@
+// temp — daily-ten 2 Dec 2026 (OS track).
+// Celsius/Fahrenheit conversion, integer math (truncating
+// division): c2f(c) = c*9/5+32, f2c(f) = (f-32)*5/9.
+// 0C->32F, 100C->212F, -40C->-40F, 37C->98F;
+// 32F->0C, 212F->100C, -40F->-40C, 98F->36C.
+fn c2f(c: int) -> int {
+    return c * 9 / 5 + 32;
+}
+
+fn f2c(f: int) -> int {
+    return (f - 32) * 5 / 9;
+}
+
+fn main() {
+    println(c2f(0));
+    println(c2f(100));
+    println(c2f(0 - 40));
+    println(c2f(37));
+    println(f2c(32));
+    println(f2c(212));
+    println(f2c(0 - 40));
+    println(f2c(98));
+}

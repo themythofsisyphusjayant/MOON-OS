@@ -1,0 +1,28 @@
+// matrix — daily-ten 2 Dec 2026 (OS track).
+// 2x2 matrices over fixed values. A = [[1,2],[3,4]],
+// B = [[5,6],[7,8]]. A+B = [[6,8],[10,12]];
+// A*B = [[19,22],[43,50]] (the GPU-proof product);
+// transpose(A) = [[1,3],[2,4]]; det(A) = 1*4-2*3 = -2.
+fn main() {
+    let a11: int = 1;
+    let a12: int = 2;
+    let a21: int = 3;
+    let a22: int = 4;
+    let b11: int = 5;
+    let b12: int = 6;
+    let b21: int = 7;
+    let b22: int = 8;
+    println(a11 + b11);
+    println(a12 + b12);
+    println(a21 + b21);
+    println(a22 + b22);
+    println(a11 * b11 + a12 * b21);
+    println(a11 * b12 + a12 * b22);
+    println(a21 * b11 + a22 * b21);
+    println(a21 * b12 + a22 * b22);
+    println(a11);
+    println(a21);
+    println(a12);
+    println(a22);
+    println(a11 * a22 - a12 * a21);
+}

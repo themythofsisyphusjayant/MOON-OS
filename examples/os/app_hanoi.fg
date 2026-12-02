@@ -1,0 +1,32 @@
+// hanoi — daily-ten 2 Dec 2026 (OS track).
+// Tower of Hanoi: move counts 2^n-1 for n=1..5 (1, 3, 7, 15,
+// 31), then the 7 moves for 3 disks, pegs A/B/C:
+// A->C, A->B, C->B, A->C, B->A, B->C, A->C.
+fn moves(n: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        r = r * 2;
+        i = i + 1;
+    }
+    return r - 1;
+}
+
+fn solve(n: int, from: str, to: str, aux: str) {
+    if n == 1 {
+        println(from + "->" + to);
+    } else {
+        solve(n - 1, from, aux, to);
+        println(from + "->" + to);
+        solve(n - 1, aux, to, from);
+    }
+}
+
+fn main() {
+    println(moves(1));
+    println(moves(2));
+    println(moves(3));
+    println(moves(4));
+    println(moves(5));
+    solve(3, "A", "C", "B");
+}

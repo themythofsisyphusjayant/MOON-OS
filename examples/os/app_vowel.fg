@@ -1,0 +1,32 @@
+// vowel — daily-ten 2 Dec 2026 (OS track).
+// Vowel counts (case-insensitive): "hello" -> 2, "qasida" -> 3,
+// "rhythm" -> 0, "AEIOU" -> 5, "bcdfg" -> 0.
+fn is_vowel(ch: str) -> bool {
+    if ch == "a" || ch == "e" || ch == "i" || ch == "o" || ch == "u" {
+        return true;
+    }
+    if ch == "A" || ch == "E" || ch == "I" || ch == "O" || ch == "U" {
+        return true;
+    }
+    return false;
+}
+
+fn count_vowels(s: str) -> int {
+    let mut n: int = 0;
+    let mut i: int = 0;
+    while i < len(s) {
+        if is_vowel(substr(s, i, 1)) {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+fn main() {
+    println(count_vowels("hello"));
+    println(count_vowels("qasida"));
+    println(count_vowels("rhythm"));
+    println(count_vowels("AEIOU"));
+    println(count_vowels("bcdfg"));
+}

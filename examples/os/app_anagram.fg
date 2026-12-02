@@ -1,0 +1,50 @@
+// anagram — daily-ten 2 Dec 2026 (OS track).
+// Anagram check by letter counts: two lowercase strings are
+// anagrams when every letter a..z occurs the same number of
+// times in both. "listen"/"silent" yes, "hello"/"world" no,
+// "evil"/"live" yes, "abc"/"ab" no, "aab"/"aba" yes.
+fn rank(ch: str) -> int {
+    let alpha: str = "abcdefghijklmnopqrstuvwxyz";
+    let mut i: int = 0;
+    while i < len(alpha) {
+        if substr(alpha, i, 1) == ch {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn count_letter(s: str, letter: int) -> int {
+    let mut n: int = 0;
+    let mut i: int = 0;
+    while i < len(s) {
+        if rank(substr(s, i, 1)) == letter {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+fn is_anagram(a: str, b: str) -> bool {
+    if len(a) != len(b) {
+        return false;
+    }
+    let mut letter: int = 0;
+    while letter < 26 {
+        if count_letter(a, letter) != count_letter(b, letter) {
+            return false;
+        }
+        letter = letter + 1;
+    }
+    return true;
+}
+
+fn main() {
+    println(is_anagram("listen", "silent"));
+    println(is_anagram("hello", "world"));
+    println(is_anagram("evil", "live"));
+    println(is_anagram("abc", "ab"));
+    println(is_anagram("aab", "aba"));
+}

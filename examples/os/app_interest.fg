@@ -1,0 +1,30 @@
+// interest — daily-ten 2 Dec 2026 (OS track).
+// Simple and compound interest, integer math.
+// Simple: P*r*t/100. 10000 at 5% for 2y -> 1000;
+// 5000 at 8% for 3y -> 1200. Compound amount:
+// P*(100+r)^t/100^t. 10000 at 5% for 2y -> 11025 (interest
+// 1025); 1000 at 10% for 3y -> 1331 (interest 331).
+fn simple(p: int, r: int, t: int) -> int {
+    return p * r * t / 100;
+}
+
+fn amount(p: int, r: int, t: int) -> int {
+    let mut num: int = p;
+    let mut den: int = 1;
+    let mut i: int = 0;
+    while i < t {
+        num = num * (100 + r);
+        den = den * 100;
+        i = i + 1;
+    }
+    return num / den;
+}
+
+fn main() {
+    println(simple(10000, 5, 2));
+    println(simple(5000, 8, 3));
+    println(amount(10000, 5, 2));
+    println(amount(10000, 5, 2) - 10000);
+    println(amount(1000, 10, 3));
+    println(amount(1000, 10, 3) - 1000);
+}
