@@ -1,0 +1,20 @@
+// fizzbuzz — daily-ten 3 Dec 2026 (OS track).
+// FizzBuzz 1..15: multiples of 3 -> fizz, of 5 -> buzz,
+// of 15 -> fizzbuzz, else the number itself.
+// 1, 2, fizz, 4, buzz, fizz, 7, 8, fizz, buzz,
+// 11, fizz, 13, 14, fizzbuzz.
+fn main() {
+    let mut i: int = 1;
+    while i <= 15 {
+        if i % 15 == 0 {
+            println("fizzbuzz");
+        } else if i % 3 == 0 {
+            println("fizz");
+        } else if i % 5 == 0 {
+            println("buzz");
+        } else {
+            println(i);
+        }
+        i = i + 1;
+    }
+}

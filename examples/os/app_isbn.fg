@@ -1,0 +1,35 @@
+// isbn — daily-ten 3 Dec 2026 (OS track).
+// ISBN-10 check on the number as a string: weighted sum
+// 10*d1 + 9*d2 + ... + 1*d10 must be a multiple of 11.
+// 0306406152 valid (132), 0306406153 invalid (133),
+// 0471958697 valid (253), 0471958698 invalid (254),
+// 0131103628 valid (88).
+fn digit(ch: str) -> int {
+    let digits: str = "0123456789";
+    let mut i: int = 0;
+    while i < len(digits) {
+        if substr(digits, i, 1) == ch {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn is_valid(s: str) -> bool {
+    let mut sum: int = 0;
+    let mut i: int = 0;
+    while i < 10 {
+        sum = sum + (10 - i) * digit(substr(s, i, 1));
+        i = i + 1;
+    }
+    return sum % 11 == 0;
+}
+
+fn main() {
+    println(is_valid("0306406152"));
+    println(is_valid("0306406153"));
+    println(is_valid("0471958697"));
+    println(is_valid("0471958698"));
+    println(is_valid("0131103628"));
+}

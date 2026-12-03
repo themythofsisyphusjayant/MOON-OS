@@ -1,0 +1,25 @@
+// collatz — daily-ten 3 Dec 2026 (OS track).
+// Collatz steps to reach 1 (even: n/2, odd: 3n+1).
+// 6 -> 8 steps, 27 -> 111 steps, 1 -> 0 steps,
+// 7 -> 16 steps, 12 -> 9 steps.
+fn collatz_steps(n: int) -> int {
+    let mut x: int = n;
+    let mut steps: int = 0;
+    while x != 1 {
+        if x % 2 == 0 {
+            x = x / 2;
+        } else {
+            x = 3 * x + 1;
+        }
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fn main() {
+    println(collatz_steps(6));
+    println(collatz_steps(27));
+    println(collatz_steps(1));
+    println(collatz_steps(7));
+    println(collatz_steps(12));
+}

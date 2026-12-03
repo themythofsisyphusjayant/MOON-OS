@@ -1,0 +1,34 @@
+// rot13 — daily-ten 3 Dec 2026 (OS track).
+// ROT13, lowercase only, same rank approach as the caesar app.
+// hello -> uryyb, qasida -> dnfvqn, uryyb -> hello (involution),
+// abcxyz -> nopklm.
+fn rank(ch: str) -> int {
+    let alpha: str = "abcdefghijklmnopqrstuvwxyz";
+    let mut i: int = 0;
+    while i < len(alpha) {
+        if substr(alpha, i, 1) == ch {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn rot13_str(s: str) -> str {
+    let alpha: str = "abcdefghijklmnopqrstuvwxyz";
+    let mut out: str = "";
+    let mut i: int = 0;
+    while i < len(s) {
+        let r: int = rank(substr(s, i, 1));
+        out = out + substr(alpha, (r + 13) % 26, 1);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    println(rot13_str("hello"));
+    println(rot13_str("qasida"));
+    println(rot13_str("uryyb"));
+    println(rot13_str("abcxyz"));
+}

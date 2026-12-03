@@ -1,0 +1,27 @@
+// lcm — daily-ten 3 Dec 2026 (OS track).
+// Least common multiple via the Euclidean gcd: lcm(a,b) = a*b/gcd(a,b).
+// lcm(4,6)=12, lcm(7,5)=35, lcm(12,18)=36, lcm(21,6)=42,
+// lcm(1,9)=9, lcm(8,8)=8.
+fn gcd(a: int, b: int) -> int {
+    let mut x: int = a;
+    let mut y: int = b;
+    while y != 0 {
+        let t: int = y;
+        y = x % y;
+        x = t;
+    }
+    return x;
+}
+
+fn lcm(a: int, b: int) -> int {
+    return a * b / gcd(a, b);
+}
+
+fn main() {
+    println(lcm(4, 6));
+    println(lcm(7, 5));
+    println(lcm(12, 18));
+    println(lcm(21, 6));
+    println(lcm(1, 9));
+    println(lcm(8, 8));
+}

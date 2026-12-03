@@ -1,0 +1,33 @@
+// atbash — daily-ten 3 Dec 2026 (OS track).
+// Atbash cipher, lowercase only: a<->z, b<->y, ..., rank r -> 25-r.
+// hello -> svool, qasida -> jzhrwz, abc -> zyx, zyx -> abc.
+fn rank(ch: str) -> int {
+    let alpha: str = "abcdefghijklmnopqrstuvwxyz";
+    let mut i: int = 0;
+    while i < len(alpha) {
+        if substr(alpha, i, 1) == ch {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn atbash_str(s: str) -> str {
+    let alpha: str = "abcdefghijklmnopqrstuvwxyz";
+    let mut out: str = "";
+    let mut i: int = 0;
+    while i < len(s) {
+        let r: int = rank(substr(s, i, 1));
+        out = out + substr(alpha, 25 - r, 1);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    println(atbash_str("hello"));
+    println(atbash_str("qasida"));
+    println(atbash_str("abc"));
+    println(atbash_str("zyx"));
+}
