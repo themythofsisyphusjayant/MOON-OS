@@ -1,0 +1,52 @@
+// morse — daily-ten 4 Dec 2026 (OS track).
+// Morse code, lowercase letters only, letters joined by a space.
+// sos -> ... --- ...; hi -> .... ..;
+// qasida -> --.- .- ... .. -.. .-; abc -> .- -... -.-.
+fn morse_of(ch: str) -> str {
+    if ch == "a" { return ".-"; }
+    if ch == "b" { return "-..."; }
+    if ch == "c" { return "-.-."; }
+    if ch == "d" { return "-.."; }
+    if ch == "e" { return "."; }
+    if ch == "f" { return "..-."; }
+    if ch == "g" { return "--."; }
+    if ch == "h" { return "...."; }
+    if ch == "i" { return ".."; }
+    if ch == "j" { return ".---"; }
+    if ch == "k" { return "-.-"; }
+    if ch == "l" { return ".-.."; }
+    if ch == "m" { return "--"; }
+    if ch == "n" { return "-."; }
+    if ch == "o" { return "---"; }
+    if ch == "p" { return ".--."; }
+    if ch == "q" { return "--.-"; }
+    if ch == "r" { return ".-."; }
+    if ch == "s" { return "..."; }
+    if ch == "t" { return "-"; }
+    if ch == "u" { return "..-"; }
+    if ch == "v" { return "...-"; }
+    if ch == "w" { return ".--"; }
+    if ch == "x" { return "-..-"; }
+    if ch == "y" { return "-.--"; }
+    return "--..";
+}
+
+fn morse_str(s: str) -> str {
+    let mut out: str = "";
+    let mut i: int = 0;
+    while i < len(s) {
+        if i > 0 {
+            out = out + " ";
+        }
+        out = out + morse_of(substr(s, i, 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    println(morse_str("sos"));
+    println(morse_str("hi"));
+    println(morse_str("qasida"));
+    println(morse_str("abc"));
+}

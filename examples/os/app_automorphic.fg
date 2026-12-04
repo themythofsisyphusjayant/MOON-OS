@@ -1,0 +1,28 @@
+// automorphic — daily-ten 4 Dec 2026 (OS track).
+// Automorphic numbers: n^2 ends in n.
+// 5^2 = 25, 6^2 = 36, 25^2 = 625, 76^2 = 5776 end in n;
+// 7^2 = 49, 3^2 = 9 do not.
+fn is_automorphic(n: int) -> bool {
+    let mut digits: int = 0;
+    let mut t: int = n;
+    while t > 0 {
+        digits = digits + 1;
+        t = t / 10;
+    }
+    let mut m: int = 1;
+    let mut i: int = 0;
+    while i < digits {
+        m = m * 10;
+        i = i + 1;
+    }
+    return (n * n) % m == n;
+}
+
+fn main() {
+    println(is_automorphic(5));
+    println(is_automorphic(6));
+    println(is_automorphic(25));
+    println(is_automorphic(76));
+    println(is_automorphic(7));
+    println(is_automorphic(3));
+}

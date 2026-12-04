@@ -1,0 +1,41 @@
+// goldbach — daily-ten 4 Dec 2026 (OS track).
+// Goldbach pairs: the smallest prime a (a <= b) with a + b = n.
+// 10 -> 3+7 (2+8 no, 3+7 yes); 12 -> 5+7; 20 -> 3+17;
+// 28 -> 5+23; 4 -> 2+2; 100 -> 3+97.
+fn is_prime(n: int) -> bool {
+    if n < 2 {
+        return false;
+    }
+    let mut d: int = 2;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fn goldbach(n: int) {
+    let mut found: int = 0;
+    let mut a: int = 2;
+    while a <= n / 2 {
+        if found == 0 {
+            if is_prime(a) && is_prime(n - a) {
+                println(a);
+                println(n - a);
+                found = 1;
+            }
+        }
+        a = a + 1;
+    }
+}
+
+fn main() {
+    goldbach(10);
+    goldbach(12);
+    goldbach(20);
+    goldbach(28);
+    goldbach(4);
+    goldbach(100);
+}

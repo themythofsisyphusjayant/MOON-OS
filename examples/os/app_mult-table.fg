@@ -1,0 +1,15 @@
+// mult-table — daily-ten 4 Dec 2026 (OS track).
+// Multiplication table: n x 1..up_to.
+// 7 x 1..5 -> 7, 14, 21, 28, 35; 12 x 1..4 -> 12, 24, 36, 48.
+fn table(n: int, up_to: int) {
+    let mut i: int = 1;
+    while i <= up_to {
+        println(n * i);
+        i = i + 1;
+    }
+}
+
+fn main() {
+    table(7, 5);
+    table(12, 4);
+}

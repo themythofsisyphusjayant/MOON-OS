@@ -1,0 +1,26 @@
+// piglatin — daily-ten 4 Dec 2026 (OS track).
+// Pig Latin, first-letter rule: vowel-initial words get "way";
+// otherwise move the first letter to the end and add "ay".
+// hello -> ellohay; apple -> appleway; qasida -> asidaqay;
+// string -> tringsay; world -> orldway.
+fn is_vowel(ch: str) -> bool {
+    if ch == "a" || ch == "e" || ch == "i" || ch == "o" || ch == "u" {
+        return true;
+    }
+    return false;
+}
+
+fn piglatin(s: str) -> str {
+    if is_vowel(substr(s, 0, 1)) {
+        return s + "way";
+    }
+    return substr(s, 1, len(s) - 1) + substr(s, 0, 1) + "ay";
+}
+
+fn main() {
+    println(piglatin("hello"));
+    println(piglatin("apple"));
+    println(piglatin("qasida"));
+    println(piglatin("string"));
+    println(piglatin("world"));
+}

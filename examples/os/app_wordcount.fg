@@ -1,0 +1,27 @@
+// wordcount — daily-ten 4 Dec 2026 (OS track).
+// Word count for single-space-separated text: spaces + 1,
+// empty string counts 0.
+// "hello world" -> 2; "one" -> 1; "the quick brown fox" -> 4;
+// "" -> 0; "a b c d e" -> 5.
+fn word_count(s: str) -> int {
+    if len(s) == 0 {
+        return 0;
+    }
+    let mut n: int = 1;
+    let mut i: int = 0;
+    while i < len(s) {
+        if substr(s, i, 1) == " " {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+
+fn main() {
+    println(word_count("hello world"));
+    println(word_count("one"));
+    println(word_count("the quick brown fox"));
+    println(word_count(""));
+    println(word_count("a b c d e"));
+}

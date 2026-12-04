@@ -1,0 +1,30 @@
+// digital-root — daily-ten 4 Dec 2026 (OS track).
+// Digital root: repeatedly sum the digits until one digit remains.
+// 9875 -> 29 -> 11 -> 2; 12345 -> 15 -> 6; 999 -> 27 -> 9;
+// 0 -> 0; 7 -> 7; 100 -> 1.
+fn digit_sum(n: int) -> int {
+    let mut x: int = n;
+    let mut sum: int = 0;
+    while x > 0 {
+        sum = sum + x % 10;
+        x = x / 10;
+    }
+    return sum;
+}
+
+fn digital_root(n: int) -> int {
+    let mut x: int = n;
+    while x >= 10 {
+        x = digit_sum(x);
+    }
+    return x;
+}
+
+fn main() {
+    println(digital_root(9875));
+    println(digital_root(12345));
+    println(digital_root(999));
+    println(digital_root(0));
+    println(digital_root(7));
+    println(digital_root(100));
+}

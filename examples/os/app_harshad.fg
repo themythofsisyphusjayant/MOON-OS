@@ -1,0 +1,26 @@
+// harshad — daily-ten 4 Dec 2026 (OS track).
+// Harshad (Niven) numbers: n divisible by the sum of its digits.
+// 18 -> sum 9, 18/9 = 2; 19 -> sum 10, no; 21 -> sum 3, yes;
+// 1729 -> sum 19, 1729/19 = 91; 100 -> sum 1, yes; 11 -> sum 2, no.
+fn digit_sum(n: int) -> int {
+    let mut x: int = n;
+    let mut sum: int = 0;
+    while x > 0 {
+        sum = sum + x % 10;
+        x = x / 10;
+    }
+    return sum;
+}
+
+fn is_harshad(n: int) -> bool {
+    return n % digit_sum(n) == 0;
+}
+
+fn main() {
+    println(is_harshad(18));
+    println(is_harshad(19));
+    println(is_harshad(21));
+    println(is_harshad(1729));
+    println(is_harshad(100));
+    println(is_harshad(11));
+}
