@@ -1,0 +1,27 @@
+// sunny — daily-ten 5 Dec 2026 (OS track).
+// Sunny number: n + 1 is a perfect square.
+// 3 -> 4 = 2^2; 8 -> 9 = 3^2; 15 -> 16 = 4^2; 24 -> 25 = 5^2;
+// 7 -> 8 not a square; 0 -> 1 = 1^2.
+fn is_square(n: int) -> bool {
+    let mut k: int = 0;
+    while k * k <= n {
+        if k * k == n {
+            return true;
+        }
+        k = k + 1;
+    }
+    return false;
+}
+
+fn is_sunny(n: int) -> bool {
+    return is_square(n + 1);
+}
+
+fn main() {
+    println(is_sunny(3));
+    println(is_sunny(8));
+    println(is_sunny(15));
+    println(is_sunny(24));
+    println(is_sunny(7));
+    println(is_sunny(0));
+}

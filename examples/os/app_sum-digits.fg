@@ -1,0 +1,22 @@
+// sum-digits — daily-ten 5 Dec 2026 (OS track).
+// Sum of the decimal digits.
+// 123 -> 6; 9875 -> 9+8+7+5 = 29; 1000 -> 1; 0 -> 0;
+// 55 -> 10; 2026 -> 2+0+2+6 = 10.
+fn digit_sum(n: int) -> int {
+    let mut x: int = n;
+    let mut sum: int = 0;
+    while x > 0 {
+        sum = sum + x % 10;
+        x = x / 10;
+    }
+    return sum;
+}
+
+fn main() {
+    println(digit_sum(123));
+    println(digit_sum(9875));
+    println(digit_sum(1000));
+    println(digit_sum(0));
+    println(digit_sum(55));
+    println(digit_sum(2026));
+}

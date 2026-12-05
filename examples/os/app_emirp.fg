@@ -1,0 +1,41 @@
+// emirp — daily-ten 5 Dec 2026 (OS track).
+// Emirp: a prime whose digit reversal is a DIFFERENT prime.
+// 13 -> 31 prime; 17 -> 71 prime; 23 -> 32 not prime;
+// 11 -> 11 same, not an emirp; 37 -> 73 prime; 19 -> 91 = 7*13.
+fn is_prime(n: int) -> bool {
+    if n < 2 {
+        return false;
+    }
+    let mut d: int = 2;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fn reverse(n: int) -> int {
+    let mut r: int = 0;
+    let mut x: int = n;
+    while x > 0 {
+        r = r * 10 + x % 10;
+        x = x / 10;
+    }
+    return r;
+}
+
+fn is_emirp(n: int) -> bool {
+    let rev: int = reverse(n);
+    return is_prime(n) && is_prime(rev) && rev != n;
+}
+
+fn main() {
+    println(is_emirp(13));
+    println(is_emirp(17));
+    println(is_emirp(23));
+    println(is_emirp(11));
+    println(is_emirp(37));
+    println(is_emirp(19));
+}

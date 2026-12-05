@@ -1,0 +1,39 @@
+// twin-primes — daily-ten 5 Dec 2026 (OS track).
+// Twin-prime pairs (p, p + 2), both prime, both <= n; each pair
+// printed as two lines, like the Goldbach app.
+// 5 -> (3, 5); 11 -> (3, 5), (5, 7);
+// 20 -> (3, 5), (5, 7), (11, 13), (17, 19);
+// 7 -> (3, 5), (5, 7); 3 -> none; 10 -> (3, 5), (5, 7).
+fn is_prime(n: int) -> bool {
+    if n < 2 {
+        return false;
+    }
+    let mut d: int = 2;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fn twin_primes(n: int) {
+    let mut p: int = 2;
+    while p + 2 <= n {
+        if is_prime(p) && is_prime(p + 2) {
+            println(p);
+            println(p + 2);
+        }
+        p = p + 1;
+    }
+}
+
+fn main() {
+    twin_primes(5);
+    twin_primes(11);
+    twin_primes(20);
+    twin_primes(7);
+    twin_primes(3);
+    twin_primes(10);
+}

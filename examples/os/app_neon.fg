@@ -1,0 +1,26 @@
+// neon — daily-ten 5 Dec 2026 (OS track).
+// Neon number: the sum of the digits of n^2 equals n.
+// 9 -> 81 -> 8+1 = 9; 1 -> 1 -> 1; 2 -> 4 -> 4; 3 -> 9 -> 9;
+// 0 -> 0 -> 0; 5 -> 25 -> 2+5 = 7.
+fn digit_sum(n: int) -> int {
+    let mut x: int = n;
+    let mut sum: int = 0;
+    while x > 0 {
+        sum = sum + x % 10;
+        x = x / 10;
+    }
+    return sum;
+}
+
+fn is_neon(n: int) -> bool {
+    return digit_sum(n * n) == n;
+}
+
+fn main() {
+    println(is_neon(9));
+    println(is_neon(1));
+    println(is_neon(2));
+    println(is_neon(3));
+    println(is_neon(0));
+    println(is_neon(5));
+}

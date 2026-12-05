@@ -1,0 +1,22 @@
+// pronic — daily-ten 5 Dec 2026 (OS track).
+// Pronic number: n = k * (k + 1) for some k >= 0.
+// 0 = 0*1; 2 = 1*2; 6 = 2*3; 12 = 3*4; 20 = 4*5; 7 is not pronic.
+fn is_pronic(n: int) -> bool {
+    let mut k: int = 0;
+    while k * (k + 1) <= n {
+        if k * (k + 1) == n {
+            return true;
+        }
+        k = k + 1;
+    }
+    return false;
+}
+
+fn main() {
+    println(is_pronic(0));
+    println(is_pronic(2));
+    println(is_pronic(6));
+    println(is_pronic(12));
+    println(is_pronic(20));
+    println(is_pronic(7));
+}

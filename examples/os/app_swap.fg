@@ -1,0 +1,16 @@
+// swap — daily-ten 5 Dec 2026 (OS track).
+// Swap two numbers and print the swapped pair (b, then a).
+// (3, 7) -> 7, 3; (10, 20) -> 20, 10; (0, 5) -> 5, 0;
+// (-1, 9) -> 9, -1; (42, 42) -> 42, 42.
+fn swap(a: int, b: int) {
+    println(b);
+    println(a);
+}
+
+fn main() {
+    swap(3, 7);
+    swap(10, 20);
+    swap(0, 5);
+    swap(-1, 9);
+    swap(42, 42);
+}
