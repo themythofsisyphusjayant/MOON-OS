@@ -1,0 +1,23 @@
+// tax — daily-ten 6 Dec 2026 (OS track).
+// Income tax on fixed slabs: 0 up to 250000; 5% of the amount
+// over 250000 up to 500000; 12500 + 20% of the amount over
+// 500000 above that.
+// 200000 -> 0; 400000 -> 7500 (5% of 150000);
+// 600000 -> 32500 (12500 + 20% of 100000);
+// 1000000 -> 112500 (12500 + 20% of 500000).
+fn tax(income: int) -> int {
+    if income <= 250000 {
+        return 0;
+    }
+    if income <= 500000 {
+        return (income - 250000) * 5 / 100;
+    }
+    return 12500 + (income - 500000) * 20 / 100;
+}
+
+fn main() {
+    println(tax(200000));
+    println(tax(400000));
+    println(tax(600000));
+    println(tax(1000000));
+}

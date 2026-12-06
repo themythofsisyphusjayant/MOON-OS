@@ -1,0 +1,14 @@
+// triangle — daily-ten 6 Dec 2026 (OS track).
+// Triangle area = base * height / 2 (integer division).
+// (4, 3) -> 6; (10, 5) -> 25; (7, 2) -> 7;
+// (9, 9) -> 40 (81 / 2 truncated).
+fn area(b: int, h: int) -> int {
+    return b * h / 2;
+}
+
+fn main() {
+    println(area(4, 3));
+    println(area(10, 5));
+    println(area(7, 2));
+    println(area(9, 9));
+}

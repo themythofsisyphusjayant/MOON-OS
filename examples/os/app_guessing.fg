@@ -1,0 +1,23 @@
+// guessing — daily-ten 6 Dec 2026 (OS track).
+// Number-guessing hints against the fixed secret 42:
+// "low", "high", or "correct".
+// 10 -> low; 90 -> high; 42 -> correct; 41 -> low;
+// 43 -> high; 42 -> correct.
+fn hint(guess: int) -> str {
+    if guess < 42 {
+        return "low";
+    }
+    if guess > 42 {
+        return "high";
+    }
+    return "correct";
+}
+
+fn main() {
+    println(hint(10));
+    println(hint(90));
+    println(hint(42));
+    println(hint(41));
+    println(hint(43));
+    println(hint(42));
+}

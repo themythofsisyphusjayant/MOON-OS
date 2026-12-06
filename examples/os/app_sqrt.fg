@@ -1,0 +1,20 @@
+// sqrt — daily-ten 6 Dec 2026 (OS track).
+// Integer square root (floor) by trial squaring.
+// sqrt(16) = 4; sqrt(25) = 5; sqrt(2) = 1; sqrt(100) = 10;
+// sqrt(50) = 7; sqrt(0) = 0.
+fn isqrt(n: int) -> int {
+    let mut r: int = 0;
+    while (r + 1) * (r + 1) <= n {
+        r = r + 1;
+    }
+    return r;
+}
+
+fn main() {
+    println(isqrt(16));
+    println(isqrt(25));
+    println(isqrt(2));
+    println(isqrt(100));
+    println(isqrt(50));
+    println(isqrt(0));
+}

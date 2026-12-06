@@ -48,16 +48,16 @@ Counted from this tree, 1 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 326 `.fg` files — 25,533 lines |
+| Qasida sources | 336 `.fg` files — 25,754 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
-| App sources | 200 `app_*.fg` — 6,037 lines |
+| App sources | 210 `app_*.fg` — 6,258 lines |
 | JalOS (simulated prototype) | `jalos.fg` — 1,408 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
-| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 16 daily app-batch tests (13–20 Nov + 28 Nov–5 Dec 2026) |
+| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 17 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 25,533 lines); the 200 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 25,754 lines); the 210 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -68,11 +68,11 @@ The kernels dominate the tree (18,088 of 25,533 lines); the 200 app sources are 
 | Unified kernel | All Phase F subsystems in one kernel, one memory map; idle task integrated 13 Nov 2026 |
 | Desktop | Interactive desktop (pointer, drag, close, live clock), Finder, Terminal — SOC2-only tests, currently skipped (see below) |
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
-| Daily app batches (13–20 Nov + 28 Nov–5 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
+| Daily app batches (13–20 Nov + 28 Nov–6 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 160 apps in 16 days
+### Daily app batches — 170 apps in 17 days
 
-One hundred and sixty of the 200 app sources landed 13–20 Nov and 28 Nov–5 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+One hundred and seventy of the 210 app sources landed 13–20 Nov and 28 Nov–6 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -92,6 +92,7 @@ One hundred and sixty of the 200 app sources landed 13–20 Nov and 28 Nov–5 D
 | 3 Dec | armstrong, lcm, collatz, fizzbuzz, sieve, pascal, rot13, atbash, luhn, isbn |
 | 4 Dec | digital-root, happy, harshad, automorphic, goldbach, euler-totient, morse, piglatin, wordcount, mult-table |
 | 5 Dec | sum-digits, neon, spy, duck, pronic, sunny, disarium, emirp, twin-primes, swap |
+| 6 Dec | max3, power, sqrt, triangle, circle, tip, grade, tax, rock-paper-scissors, guessing |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -128,6 +129,8 @@ Fresh full standalone run, 3 Dec 2026 (same runner, `blackmoon-iso/daily-2026120
 Fresh full standalone run, 4 Dec 2026 (same runner, `blackmoon-iso/daily-20261204/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 27.4 s** — the kernel suite is unchanged-green after the 4 Dec app batch. The 4 Dec batch itself is covered by its own test, `tests/test_daily_20261204_os.py` — **40 checks, 0 failures, both compilers** (digital-root, happy, harshad, automorphic, goldbach, euler-totient, morse, piglatin, wordcount, mult-table).
 
 Fresh full standalone run, 5 Dec 2026 (same runner, `blackmoon-iso/daily-20261205/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 29.4 s** — the kernel suite is unchanged-green after the 5 Dec app batch. The 5 Dec batch itself is covered by its own test, `tests/test_daily_20261205_os.py` — **40 checks, 0 failures, both compilers** (sum-digits, neon, spy, duck, pronic, sunny, disarium, emirp, twin-primes, swap).
+
+Fresh full standalone run, 6 Dec 2026 (same runner, `blackmoon-iso/daily-20261206/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 28.0 s** — the kernel suite is unchanged-green after the 6 Dec app batch. The 6 Dec batch itself is covered by its own test, `tests/test_daily_20261206_os.py` — **40 checks, 0 failures, both compilers** (max3, power, sqrt, triangle, circle, tip, grade, tax, rock-paper-scissors, guessing).
 
 ## Reproduce
 
@@ -186,8 +189,8 @@ No RED-MOON- paths are hard-coded anywhere in this repo.
 ## Layout
 
 ```text
-examples/os/     246 .fg kernel/app sources + JalOS README
-tests/           127 test_kernel_*.py + 8 daily app-batch tests (resolve qasida from PATH)
+examples/os/     336 .fg kernel/app sources + JalOS README
+tests/           127 test_kernel_*.py + 17 daily app-batch tests (resolve qasida from PATH)
 tools/           model.py (vendored big32 model), rebase_soc2.py (vendored)
 docs/            FREESTANDING.md (freestanding-mode reference)
                  PROGRESS.md (phase log, kept with history)
