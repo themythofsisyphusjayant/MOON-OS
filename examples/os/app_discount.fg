@@ -1,0 +1,14 @@
+// discount — daily-ten 9 Dec 2026 (OS track).
+// Price after a percentage discount: price - price * pct / 100.
+// (1000, 10) -> 900; (500, 20) -> 400; (999, 10) -> 900;
+// (200, 0) -> 200.
+fn discounted(price: int, pct: int) -> int {
+    return price - price * pct / 100;
+}
+
+fn main() {
+    println(discounted(1000, 10));
+    println(discounted(500, 20));
+    println(discounted(999, 10));
+    println(discounted(200, 0));
+}

@@ -1,0 +1,16 @@
+// oddeven — daily-ten 9 Dec 2026 (OS track).
+// "even" when n % 2 == 0, else "odd" (negatives included).
+// 1 -> odd; 2 -> even; 0 -> even; -3 -> odd.
+fn parity(n: int) -> str {
+    if n % 2 == 0 {
+        return "even";
+    }
+    return "odd";
+}
+
+fn main() {
+    println(parity(1));
+    println(parity(2));
+    println(parity(0));
+    println(parity(-3));
+}

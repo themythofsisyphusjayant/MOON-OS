@@ -1,0 +1,14 @@
+// average — daily-ten 9 Dec 2026 (OS track).
+// Integer average of three integers: (a + b + c) / 3, truncated.
+// (10, 20, 30) -> 20; (1, 2, 3) -> 2; (5, 5, 4) -> 4;
+// (-3, 0, 3) -> 0.
+fn average(a: int, b: int, c: int) -> int {
+    return (a + b + c) / 3;
+}
+
+fn main() {
+    println(average(10, 20, 30));
+    println(average(1, 2, 3));
+    println(average(5, 5, 4));
+    println(average(-3, 0, 3));
+}

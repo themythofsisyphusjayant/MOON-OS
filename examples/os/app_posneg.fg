@@ -1,0 +1,19 @@
+// posneg — daily-ten 9 Dec 2026 (OS track).
+// Sign of an integer: "positive", "negative", or "zero".
+// 5 -> positive; -2 -> negative; 0 -> zero; 100 -> positive.
+fn sign(n: int) -> str {
+    if n > 0 {
+        return "positive";
+    }
+    if n < 0 {
+        return "negative";
+    }
+    return "zero";
+}
+
+fn main() {
+    println(sign(5));
+    println(sign(-2));
+    println(sign(0));
+    println(sign(100));
+}

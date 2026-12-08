@@ -1,0 +1,28 @@
+// minmax — daily-ten 9 Dec 2026 (OS track).
+// Smaller then larger of each pair, one per line.
+// (3, 7) -> 3, 7; (9, 2) -> 2, 9; (5, 5) -> 5, 5;
+// (-1, -5) -> -5, -1.
+fn smaller(a: int, b: int) -> int {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+fn larger(a: int, b: int) -> int {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn main() {
+    println(smaller(3, 7));
+    println(larger(3, 7));
+    println(smaller(9, 2));
+    println(larger(9, 2));
+    println(smaller(5, 5));
+    println(larger(5, 5));
+    println(smaller(-1, -5));
+    println(larger(-1, -5));
+}

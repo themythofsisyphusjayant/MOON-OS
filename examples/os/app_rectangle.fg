@@ -1,0 +1,22 @@
+// rectangle — daily-ten 9 Dec 2026 (OS track).
+// Rectangle area then perimeter for each side pair.
+// (3, 4) -> 12, 14; (5, 5) -> 25, 20; (10, 2) -> 20, 24;
+// (1, 7) -> 7, 16.
+fn area(w: int, h: int) -> int {
+    return w * h;
+}
+
+fn perimeter(w: int, h: int) -> int {
+    return 2 * (w + h);
+}
+
+fn main() {
+    println(area(3, 4));
+    println(perimeter(3, 4));
+    println(area(5, 5));
+    println(perimeter(5, 5));
+    println(area(10, 2));
+    println(perimeter(10, 2));
+    println(area(1, 7));
+    println(perimeter(1, 7));
+}

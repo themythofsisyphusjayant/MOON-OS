@@ -1,0 +1,13 @@
+// percentage — daily-ten 9 Dec 2026 (OS track).
+// Whole percent part is of total: part * 100 / total, truncated.
+// (50, 200) -> 25; (1, 4) -> 25; (3, 4) -> 75; (7, 8) -> 87.
+fn percentage(part: int, total: int) -> int {
+    return part * 100 / total;
+}
+
+fn main() {
+    println(percentage(50, 200));
+    println(percentage(1, 4));
+    println(percentage(3, 4));
+    println(percentage(7, 8));
+}

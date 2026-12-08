@@ -1,0 +1,32 @@
+// dayofweek — daily-ten 9 Dec 2026 (OS track).
+// Day name for a day number, 0 = Sunday, wrapping every 7.
+// 0 -> Sun; 3 -> Wed; 6 -> Sat; 10 -> Wed.
+fn day_name(n: int) -> str {
+    let d: int = n % 7;
+    if d == 0 {
+        return "Sun";
+    }
+    if d == 1 {
+        return "Mon";
+    }
+    if d == 2 {
+        return "Tue";
+    }
+    if d == 3 {
+        return "Wed";
+    }
+    if d == 4 {
+        return "Thu";
+    }
+    if d == 5 {
+        return "Fri";
+    }
+    return "Sat";
+}
+
+fn main() {
+    println(day_name(0));
+    println(day_name(3));
+    println(day_name(6));
+    println(day_name(10));
+}

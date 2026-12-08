@@ -1,0 +1,19 @@
+// sumn — daily-ten 9 Dec 2026 (OS track).
+// Sum 1 + 2 + ... + n by loop.
+// sumn(1) = 1; sumn(5) = 15; sumn(10) = 55; sumn(100) = 5050.
+fn sumn(n: int) -> int {
+    let mut total: int = 0;
+    let mut i: int = 1;
+    while i <= n {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(sumn(1));
+    println(sumn(5));
+    println(sumn(10));
+    println(sumn(100));
+}

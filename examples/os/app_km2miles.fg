@@ -1,0 +1,13 @@
+// km2miles — daily-ten 9 Dec 2026 (OS track).
+// Whole miles from kilometres: km * 621 / 1000, truncated.
+// 1 -> 0; 10 -> 6; 100 -> 62; 50 -> 31.
+fn miles(km: int) -> int {
+    return km * 621 / 1000;
+}
+
+fn main() {
+    println(miles(1));
+    println(miles(10));
+    println(miles(100));
+    println(miles(50));
+}
