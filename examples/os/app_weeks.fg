@@ -1,0 +1,21 @@
+// weeks — daily-ten 10 Dec 2026 (OS track).
+// Whole weeks then leftover days in a day count.
+// 7 -> 1, 0; 10 -> 1, 3; 28 -> 4, 0; 6 -> 0, 6.
+fn whole_weeks(days: int) -> int {
+    return days / 7;
+}
+
+fn left_days(days: int) -> int {
+    return days % 7;
+}
+
+fn main() {
+    println(whole_weeks(7));
+    println(left_days(7));
+    println(whole_weeks(10));
+    println(left_days(10));
+    println(whole_weeks(28));
+    println(left_days(28));
+    println(whole_weeks(6));
+    println(left_days(6));
+}

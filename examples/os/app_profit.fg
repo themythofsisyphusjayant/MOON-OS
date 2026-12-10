@@ -1,0 +1,14 @@
+// profit — daily-ten 10 Dec 2026 (OS track).
+// Profit as selling price minus cost price (negative is a loss).
+// (120, 100) -> 20; (80, 100) -> -20; (500, 400) -> 100;
+// (100, 100) -> 0.
+fn profit(sp: int, cp: int) -> int {
+    return sp - cp;
+}
+
+fn main() {
+    println(profit(120, 100));
+    println(profit(80, 100));
+    println(profit(500, 400));
+    println(profit(100, 100));
+}

@@ -1,0 +1,16 @@
+// absval — daily-ten 10 Dec 2026 (OS track).
+// Absolute value of an integer.
+// -5 -> 5; 5 -> 5; 0 -> 0; -123 -> 123.
+fn abs_val(n: int) -> int {
+    if n < 0 {
+        return 0 - n;
+    }
+    return n;
+}
+
+fn main() {
+    println(abs_val(-5));
+    println(abs_val(5));
+    println(abs_val(0));
+    println(abs_val(-123));
+}

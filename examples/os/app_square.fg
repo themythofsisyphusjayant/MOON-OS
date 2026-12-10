@@ -1,0 +1,13 @@
+// square — daily-ten 10 Dec 2026 (OS track).
+// Square of an integer: n * n.
+// 4 -> 16; 9 -> 81; -7 -> 49; 0 -> 0.
+fn square(n: int) -> int {
+    return n * n;
+}
+
+fn main() {
+    println(square(4));
+    println(square(9));
+    println(square(-7));
+    println(square(0));
+}

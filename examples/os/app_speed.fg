@@ -1,0 +1,13 @@
+// speed — daily-ten 10 Dec 2026 (OS track).
+// Speed as distance over time, truncated.
+// (100, 2) -> 50; (150, 3) -> 50; (90, 4) -> 22; (60, 1) -> 60.
+fn speed(dist: int, time: int) -> int {
+    return dist / time;
+}
+
+fn main() {
+    println(speed(100, 2));
+    println(speed(150, 3));
+    println(speed(90, 4));
+    println(speed(60, 1));
+}

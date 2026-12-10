@@ -1,0 +1,13 @@
+// cube — daily-ten 10 Dec 2026 (OS track).
+// Cube of an integer: n * n * n.
+// 2 -> 8; 3 -> 27; 5 -> 125; -2 -> -8.
+fn cube(n: int) -> int {
+    return n * n * n;
+}
+
+fn main() {
+    println(cube(2));
+    println(cube(3));
+    println(cube(5));
+    println(cube(-2));
+}

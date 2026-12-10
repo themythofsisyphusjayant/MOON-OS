@@ -1,0 +1,13 @@
+// circum — daily-ten 10 Dec 2026 (OS track).
+// Circle circumference with pi as 22/7: 44 * r / 7, truncated.
+// 7 -> 44; 14 -> 88; 1 -> 6; 0 -> 0.
+fn circum(r: int) -> int {
+    return 44 * r / 7;
+}
+
+fn main() {
+    println(circum(7));
+    println(circum(14));
+    println(circum(1));
+    println(circum(0));
+}

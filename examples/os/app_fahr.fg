@@ -1,0 +1,13 @@
+// fahr — daily-ten 10 Dec 2026 (OS track).
+// Celsius to Fahrenheit: c * 9 / 5 + 32, truncated.
+// 0 -> 32; 100 -> 212; 20 -> 68; -40 -> -40.
+fn fahr(c: int) -> int {
+    return c * 9 / 5 + 32;
+}
+
+fn main() {
+    println(fahr(0));
+    println(fahr(100));
+    println(fahr(20));
+    println(fahr(-40));
+}
