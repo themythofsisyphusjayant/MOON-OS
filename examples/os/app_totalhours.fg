@@ -1,0 +1,13 @@
+// totalhours — daily-ten 11 Dec 2026 (OS track).
+// Days to hours: days * 24.
+// 1 -> 24; 2 -> 48; 7 -> 168; 30 -> 720.
+fn total_hours(days: int) -> int {
+    return days * 24;
+}
+
+fn main() {
+    println(total_hours(1));
+    println(total_hours(2));
+    println(total_hours(7));
+    println(total_hours(30));
+}

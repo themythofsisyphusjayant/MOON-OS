@@ -1,0 +1,22 @@
+// digitcount — daily-ten 11 Dec 2026 (OS track).
+// Number of decimal digits; 0 has one digit.
+// 0 -> 1; 9 -> 1; 42 -> 2; 12345 -> 5.
+fn digit_count(n: int) -> int {
+    if n == 0 {
+        return 1;
+    }
+    let mut rest: int = n;
+    let mut count: int = 0;
+    while rest > 0 {
+        rest = rest / 10;
+        count = count + 1;
+    }
+    return count;
+}
+
+fn main() {
+    println(digit_count(0));
+    println(digit_count(9));
+    println(digit_count(42));
+    println(digit_count(12345));
+}

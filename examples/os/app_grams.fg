@@ -1,0 +1,13 @@
+// grams — daily-ten 11 Dec 2026 (OS track).
+// Kilograms to grams: kg * 1000.
+// 1 -> 1000; 2 -> 2000; 0 -> 0; 15 -> 15000.
+fn grams(kg: int) -> int {
+    return kg * 1000;
+}
+
+fn main() {
+    println(grams(1));
+    println(grams(2));
+    println(grams(0));
+    println(grams(15));
+}

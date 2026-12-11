@@ -1,0 +1,13 @@
+// centimetres — daily-ten 11 Dec 2026 (OS track).
+// Metres to centimetres: m * 100.
+// 1 -> 100; 5 -> 500; 0 -> 0; 23 -> 2300.
+fn centimetres(m: int) -> int {
+    return m * 100;
+}
+
+fn main() {
+    println(centimetres(1));
+    println(centimetres(5));
+    println(centimetres(0));
+    println(centimetres(23));
+}

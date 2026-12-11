@@ -1,0 +1,21 @@
+// dozens — daily-ten 11 Dec 2026 (OS track).
+// Whole dozens and the remainder, printed as a pair.
+// 12 -> 1,0; 25 -> 2,1; 0 -> 0,0; 37 -> 3,1.
+fn dozens(n: int) -> int {
+    return n / 12;
+}
+
+fn leftover(n: int) -> int {
+    return n % 12;
+}
+
+fn main() {
+    println(dozens(12));
+    println(leftover(12));
+    println(dozens(25));
+    println(leftover(25));
+    println(dozens(0));
+    println(leftover(0));
+    println(dozens(37));
+    println(leftover(37));
+}

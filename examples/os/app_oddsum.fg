@@ -1,0 +1,19 @@
+// oddsum — daily-ten 11 Dec 2026 (OS track).
+// Sum of the odd numbers from 1 up to n, by loop.
+// 1 -> 1; 5 -> 9; 10 -> 25; 20 -> 100.
+fn oddsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut i: int = 1;
+    while i <= n {
+        total = total + i;
+        i = i + 2;
+    }
+    return total;
+}
+
+fn main() {
+    println(oddsum(1));
+    println(oddsum(5));
+    println(oddsum(10));
+    println(oddsum(20));
+}

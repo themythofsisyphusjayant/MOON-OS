@@ -1,0 +1,13 @@
+// perimeter — daily-ten 11 Dec 2026 (OS track).
+// Perimeter of a rectangle: 2 * (length + width).
+// (3,4) -> 14; (5,5) -> 20; (10,1) -> 22; (0,7) -> 14.
+fn perimeter(length: int, width: int) -> int {
+    return 2 * (length + width);
+}
+
+fn main() {
+    println(perimeter(3, 4));
+    println(perimeter(5, 5));
+    println(perimeter(10, 1));
+    println(perimeter(0, 7));
+}
