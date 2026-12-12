@@ -1,0 +1,13 @@
+// paise — daily-ten 12 Dec 2026 (OS track).
+// Rupees to paise: rupees * 100.
+// 1 -> 100; 5 -> 500; 0 -> 0; 250 -> 25000.
+fn paise(rupees: int) -> int {
+    return rupees * 100;
+}
+
+fn main() {
+    println(paise(1));
+    println(paise(5));
+    println(paise(0));
+    println(paise(250));
+}

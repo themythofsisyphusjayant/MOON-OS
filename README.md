@@ -44,20 +44,20 @@ The language is the foundation: Qasida's freestanding mode (`--freestanding`), r
 
 ## Contents
 
-Counted from this tree, 1 Dec 2026 (re-verified for this README):
+Counted from this tree, 12 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 366 `.fg` files — 26,260 lines |
+| Qasida sources | 376 `.fg` files — 26,434 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
-| App sources | 240 `app_*.fg` — 6,764 lines |
+| App sources | 250 `app_*.fg` — 6,938 lines |
 | JalOS (simulated prototype) | `jalos.fg` — 1,408 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
-| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 20 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–11 Dec 2026) |
+| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 21 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–12 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 26,260 lines); the 240 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 26,434 lines); the 250 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -68,11 +68,11 @@ The kernels dominate the tree (18,088 of 26,260 lines); the 240 app sources are 
 | Unified kernel | All Phase F subsystems in one kernel, one memory map; idle task integrated 13 Nov 2026 |
 | Desktop | Interactive desktop (pointer, drag, close, live clock), Finder, Terminal — SOC2-only tests, currently skipped (see below) |
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
-| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–11 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
+| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–12 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 200 apps in 20 days
+### Daily app batches — 210 apps in 21 days
 
-Two hundred of the 240 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–11 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+Two hundred and ten of the 250 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–12 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -96,6 +96,7 @@ Two hundred of the 240 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–11
 | 9 Dec | average, posneg, discount, dayofweek, oddeven, minmax, sumn, km2miles, rectangle, percentage |
 | 10 Dec | cube, square, absval, fahr, totalmin, weeks, profit, speed, circum, monthdays |
 | 11 Dec | perimeter, celsius, grams, centimetres, totalhours, dozens, modval, digitcount, evensum, oddsum |
+| 12 Dec | hypotsq, totalseconds, agemonths, sumsquares, sumcubes, mult3count, geomsum, oddcount, evencount, paise |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -199,7 +200,7 @@ No RED-MOON- paths are hard-coded anywhere in this repo.
 
 ```text
 examples/os/     366 .fg kernel/app sources + JalOS README
-tests/           127 test_kernel_*.py + 20 daily app-batch tests (resolve qasida from PATH)
+tests/           127 test_kernel_*.py + 21 daily app-batch tests (resolve qasida from PATH)
 tools/           model.py (vendored big32 model), rebase_soc2.py (vendored)
 docs/            FREESTANDING.md (freestanding-mode reference)
                  PROGRESS.md (phase log, kept with history)

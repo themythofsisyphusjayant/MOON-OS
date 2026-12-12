@@ -1,0 +1,19 @@
+// sumcubes — daily-ten 12 Dec 2026 (OS track).
+// Sum of cubes 1*1*1 + ... + n*n*n, by loop.
+// 1 -> 1; 2 -> 9; 3 -> 36; 5 -> 225.
+fn sumcubes(n: int) -> int {
+    let mut total: int = 0;
+    let mut i: int = 1;
+    while i <= n {
+        total = total + i * i * i;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(sumcubes(1));
+    println(sumcubes(2));
+    println(sumcubes(3));
+    println(sumcubes(5));
+}

@@ -1,0 +1,13 @@
+// totalseconds — daily-ten 12 Dec 2026 (OS track).
+// Minutes to seconds: minutes * 60.
+// 1 -> 60; 2 -> 120; 0 -> 0; 90 -> 5400.
+fn totalseconds(minutes: int) -> int {
+    return minutes * 60;
+}
+
+fn main() {
+    println(totalseconds(1));
+    println(totalseconds(2));
+    println(totalseconds(0));
+    println(totalseconds(90));
+}

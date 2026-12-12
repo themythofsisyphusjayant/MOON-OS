@@ -1,0 +1,13 @@
+// hypotsq — daily-ten 12 Dec 2026 (OS track).
+// Square of the hypotenuse: a*a + b*b.
+// (3,4) -> 25; (5,12) -> 169; (0,0) -> 0; (6,8) -> 100.
+fn hypotsq(a: int, b: int) -> int {
+    return a * a + b * b;
+}
+
+fn main() {
+    println(hypotsq(3, 4));
+    println(hypotsq(5, 12));
+    println(hypotsq(0, 0));
+    println(hypotsq(6, 8));
+}

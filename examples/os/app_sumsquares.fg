@@ -1,0 +1,19 @@
+// sumsquares — daily-ten 12 Dec 2026 (OS track).
+// Sum of squares 1*1 + ... + n*n, by loop.
+// 1 -> 1; 3 -> 14; 5 -> 55; 10 -> 385.
+fn sumsquares(n: int) -> int {
+    let mut total: int = 0;
+    let mut i: int = 1;
+    while i <= n {
+        total = total + i * i;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(sumsquares(1));
+    println(sumsquares(3));
+    println(sumsquares(5));
+    println(sumsquares(10));
+}

@@ -1,0 +1,13 @@
+// agemonths — daily-ten 12 Dec 2026 (OS track).
+// Years to months: years * 12.
+// 1 -> 12; 18 -> 216; 0 -> 0; 25 -> 300.
+fn agemonths(years: int) -> int {
+    return years * 12;
+}
+
+fn main() {
+    println(agemonths(1));
+    println(agemonths(18));
+    println(agemonths(0));
+    println(agemonths(25));
+}

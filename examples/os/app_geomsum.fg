@@ -1,0 +1,21 @@
+// geomsum — daily-ten 12 Dec 2026 (OS track).
+// Geometric sum 1 + 2 + 4 + ... for n terms, by loop.
+// 1 -> 1; 3 -> 7; 5 -> 31; 10 -> 1023.
+fn geomsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut term: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        total = total + term;
+        term = term * 2;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(geomsum(1));
+    println(geomsum(3));
+    println(geomsum(5));
+    println(geomsum(10));
+}
