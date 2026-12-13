@@ -1,0 +1,13 @@
+// fourthpower — daily-ten 13 Dec 2026 (OS track).
+// Fourth power n*n*n*n.
+// 1 -> 1; 2 -> 16; 3 -> 81; 4 -> 256.
+fn fourthpower(n: int) -> int {
+    return n * n * n * n;
+}
+
+fn main() {
+    println(fourthpower(1));
+    println(fourthpower(2));
+    println(fourthpower(3));
+    println(fourthpower(4));
+}

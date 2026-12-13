@@ -1,0 +1,19 @@
+// doublings — daily-ten 13 Dec 2026 (OS track).
+// 2 raised to n, by loop.
+// 0 -> 1; 1 -> 2; 5 -> 32; 10 -> 1024.
+fn doublings(n: int) -> int {
+    let mut total: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        total = total * 2;
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(doublings(0));
+    println(doublings(1));
+    println(doublings(5));
+    println(doublings(10));
+}

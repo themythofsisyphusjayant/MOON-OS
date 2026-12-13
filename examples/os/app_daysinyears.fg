@@ -1,0 +1,13 @@
+// daysinyears — daily-ten 13 Dec 2026 (OS track).
+// Days in years at 365 days per year.
+// 1 -> 365; 2 -> 730; 0 -> 0; 10 -> 3650.
+fn daysinyears(years: int) -> int {
+    return years * 365;
+}
+
+fn main() {
+    println(daysinyears(1));
+    println(daysinyears(2));
+    println(daysinyears(0));
+    println(daysinyears(10));
+}

@@ -1,0 +1,13 @@
+// millilitres — daily-ten 13 Dec 2026 (OS track).
+// Litres to millilitres: litres * 1000.
+// 1 -> 1000; 2 -> 2000; 0 -> 0; 7 -> 7000.
+fn millilitres(litres: int) -> int {
+    return litres * 1000;
+}
+
+fn main() {
+    println(millilitres(1));
+    println(millilitres(2));
+    println(millilitres(0));
+    println(millilitres(7));
+}

@@ -1,0 +1,13 @@
+// triangular — daily-ten 13 Dec 2026 (OS track).
+// Triangular number n*(n+1)/2.
+// 1 -> 1; 4 -> 10; 10 -> 55; 100 -> 5050.
+fn triangular(n: int) -> int {
+    return n * (n + 1) / 2;
+}
+
+fn main() {
+    println(triangular(1));
+    println(triangular(4));
+    println(triangular(10));
+    println(triangular(100));
+}

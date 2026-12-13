@@ -1,0 +1,13 @@
+// metres — daily-ten 13 Dec 2026 (OS track).
+// Kilometres to metres: km * 1000.
+// 1 -> 1000; 3 -> 3000; 0 -> 0; 12 -> 12000.
+fn metres(km: int) -> int {
+    return km * 1000;
+}
+
+fn main() {
+    println(metres(1));
+    println(metres(3));
+    println(metres(0));
+    println(metres(12));
+}

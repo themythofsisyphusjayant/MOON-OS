@@ -1,0 +1,13 @@
+// hoursindays — daily-ten 13 Dec 2026 (OS track).
+// Hours in days: days * 24.
+// 1 -> 24; 7 -> 168; 0 -> 0; 30 -> 720.
+fn hoursindays(days: int) -> int {
+    return days * 24;
+}
+
+fn main() {
+    println(hoursindays(1));
+    println(hoursindays(7));
+    println(hoursindays(0));
+    println(hoursindays(30));
+}

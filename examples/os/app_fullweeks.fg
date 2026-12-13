@@ -1,0 +1,13 @@
+// fullweeks — daily-ten 13 Dec 2026 (OS track).
+// Whole weeks in days: days / 7 (integer division).
+// 7 -> 1; 14 -> 2; 20 -> 2; 0 -> 0.
+fn fullweeks(days: int) -> int {
+    return days / 7;
+}
+
+fn main() {
+    println(fullweeks(7));
+    println(fullweeks(14));
+    println(fullweeks(20));
+    println(fullweeks(0));
+}
