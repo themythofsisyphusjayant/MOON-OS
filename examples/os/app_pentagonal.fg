@@ -1,0 +1,13 @@
+// pentagonal — daily-ten 14 Dec 2026 (OS track).
+// Pentagonal number n*(3*n-1)/2.
+// 1 -> 1; 2 -> 5; 5 -> 35; 10 -> 145.
+fn pentagonal(n: int) -> int {
+    return n * (3 * n - 1) / 2;
+}
+
+fn main() {
+    println(pentagonal(1));
+    println(pentagonal(2));
+    println(pentagonal(5));
+    println(pentagonal(10));
+}

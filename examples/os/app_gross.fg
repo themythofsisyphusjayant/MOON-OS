@@ -1,0 +1,13 @@
+// gross — daily-ten 14 Dec 2026 (OS track).
+// Full gross (groups of 144) in a count: count / 144.
+// 100 -> 0; 144 -> 1; 288 -> 2; 1440 -> 10.
+fn gross(count: int) -> int {
+    return count / 144;
+}
+
+fn main() {
+    println(gross(100));
+    println(gross(144));
+    println(gross(288));
+    println(gross(1440));
+}

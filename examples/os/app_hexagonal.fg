@@ -1,0 +1,13 @@
+// hexagonal — daily-ten 14 Dec 2026 (OS track).
+// Hexagonal number n*(2*n-1).
+// 1 -> 1; 2 -> 6; 5 -> 45; 10 -> 190.
+fn hexagonal(n: int) -> int {
+    return n * (2 * n - 1);
+}
+
+fn main() {
+    println(hexagonal(1));
+    println(hexagonal(2));
+    println(hexagonal(5));
+    println(hexagonal(10));
+}

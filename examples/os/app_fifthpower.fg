@@ -1,0 +1,13 @@
+// fifthpower — daily-ten 14 Dec 2026 (OS track).
+// Fifth power n*n*n*n*n.
+// 1 -> 1; 2 -> 32; 3 -> 243; 4 -> 1024.
+fn fifthpower(n: int) -> int {
+    return n * n * n * n * n;
+}
+
+fn main() {
+    println(fifthpower(1));
+    println(fifthpower(2));
+    println(fifthpower(3));
+    println(fifthpower(4));
+}

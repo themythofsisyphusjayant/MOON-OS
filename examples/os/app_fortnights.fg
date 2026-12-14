@@ -1,0 +1,13 @@
+// fortnights — daily-ten 14 Dec 2026 (OS track).
+// Full fortnights in a number of days: days / 14.
+// 7 -> 0; 14 -> 1; 28 -> 2; 140 -> 10.
+fn fortnights(days: int) -> int {
+    return days / 14;
+}
+
+fn main() {
+    println(fortnights(7));
+    println(fortnights(14));
+    println(fortnights(28));
+    println(fortnights(140));
+}

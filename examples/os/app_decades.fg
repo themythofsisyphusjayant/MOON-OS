@@ -1,0 +1,13 @@
+// decades — daily-ten 14 Dec 2026 (OS track).
+// Full decades in a number of years: years / 10.
+// 5 -> 0; 15 -> 1; 50 -> 5; 100 -> 10.
+fn decades(years: int) -> int {
+    return years / 10;
+}
+
+fn main() {
+    println(decades(5));
+    println(decades(15));
+    println(decades(50));
+    println(decades(100));
+}

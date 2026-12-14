@@ -1,0 +1,13 @@
+// bakersdozen — daily-ten 14 Dec 2026 (OS track).
+// Items in baker's dozens: dozens * 13.
+// 0 -> 0; 1 -> 13; 2 -> 26; 10 -> 130.
+fn bakersdozen(dozens: int) -> int {
+    return dozens * 13;
+}
+
+fn main() {
+    println(bakersdozen(0));
+    println(bakersdozen(1));
+    println(bakersdozen(2));
+    println(bakersdozen(10));
+}

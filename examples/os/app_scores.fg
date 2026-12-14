@@ -1,0 +1,13 @@
+// scores — daily-ten 14 Dec 2026 (OS track).
+// Full scores (groups of 20) in a count: count / 20.
+// 19 -> 0; 20 -> 1; 40 -> 2; 100 -> 5.
+fn scores(count: int) -> int {
+    return count / 20;
+}
+
+fn main() {
+    println(scores(19));
+    println(scores(20));
+    println(scores(40));
+    println(scores(100));
+}

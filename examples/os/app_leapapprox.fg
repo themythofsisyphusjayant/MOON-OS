@@ -1,0 +1,13 @@
+// leapapprox — daily-ten 14 Dec 2026 (OS track).
+// Approximate leap years in a span: years / 4.
+// 3 -> 0; 4 -> 1; 100 -> 25; 400 -> 100.
+fn leapapprox(years: int) -> int {
+    return years / 4;
+}
+
+fn main() {
+    println(leapapprox(3));
+    println(leapapprox(4));
+    println(leapapprox(100));
+    println(leapapprox(400));
+}
