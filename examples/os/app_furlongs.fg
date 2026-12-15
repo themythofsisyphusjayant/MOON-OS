@@ -1,0 +1,13 @@
+// furlongs — daily-ten 15 Dec 2026 (OS track).
+// Full furlongs in a number of yards: yards / 220.
+// 110 -> 0; 220 -> 1; 440 -> 2; 2200 -> 10.
+fn furlongs(yards: int) -> int {
+    return yards / 220;
+}
+
+fn main() {
+    println(furlongs(110));
+    println(furlongs(220));
+    println(furlongs(440));
+    println(furlongs(2200));
+}

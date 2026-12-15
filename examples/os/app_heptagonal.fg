@@ -1,0 +1,13 @@
+// heptagonal — daily-ten 15 Dec 2026 (OS track).
+// Heptagonal number n*(5*n-3)/2.
+// 1 -> 1; 2 -> 7; 5 -> 55; 10 -> 235.
+fn heptagonal(n: int) -> int {
+    return n * (5 * n - 3) / 2;
+}
+
+fn main() {
+    println(heptagonal(1));
+    println(heptagonal(2));
+    println(heptagonal(5));
+    println(heptagonal(10));
+}

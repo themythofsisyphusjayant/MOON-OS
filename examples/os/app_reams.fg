@@ -1,0 +1,13 @@
+// reams — daily-ten 15 Dec 2026 (OS track).
+// Sheets in a number of reams: reams * 500.
+// 0 -> 0; 1 -> 500; 2 -> 1000; 10 -> 5000.
+fn reams(reams: int) -> int {
+    return reams * 500;
+}
+
+fn main() {
+    println(reams(0));
+    println(reams(1));
+    println(reams(2));
+    println(reams(10));
+}

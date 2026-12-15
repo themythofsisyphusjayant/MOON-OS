@@ -1,0 +1,13 @@
+// octagonal — daily-ten 15 Dec 2026 (OS track).
+// Octagonal number n*(3*n-2).
+// 1 -> 1; 2 -> 8; 5 -> 65; 10 -> 280.
+fn octagonal(n: int) -> int {
+    return n * (3 * n - 2);
+}
+
+fn main() {
+    println(octagonal(1));
+    println(octagonal(2));
+    println(octagonal(5));
+    println(octagonal(10));
+}

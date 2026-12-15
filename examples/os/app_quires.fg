@@ -1,0 +1,13 @@
+// quires — daily-ten 15 Dec 2026 (OS track).
+// Sheets in a number of quires: quires * 24.
+// 0 -> 0; 1 -> 24; 2 -> 48; 10 -> 240.
+fn quires(quires: int) -> int {
+    return quires * 24;
+}
+
+fn main() {
+    println(quires(0));
+    println(quires(1));
+    println(quires(2));
+    println(quires(10));
+}

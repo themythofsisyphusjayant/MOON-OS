@@ -1,0 +1,13 @@
+// millennia — daily-ten 15 Dec 2026 (OS track).
+// Full millennia in a number of years: years / 1000.
+// 500 -> 0; 1500 -> 1; 2000 -> 2; 10000 -> 10.
+fn millennia(years: int) -> int {
+    return years / 1000;
+}
+
+fn main() {
+    println(millennia(500));
+    println(millennia(1500));
+    println(millennia(2000));
+    println(millennia(10000));
+}

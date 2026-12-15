@@ -1,0 +1,13 @@
+// leagues — daily-ten 15 Dec 2026 (OS track).
+// Full leagues in a number of miles: miles / 3.
+// 2 -> 0; 3 -> 1; 6 -> 2; 30 -> 10.
+fn leagues(miles: int) -> int {
+    return miles / 3;
+}
+
+fn main() {
+    println(leagues(2));
+    println(leagues(3));
+    println(leagues(6));
+    println(leagues(30));
+}

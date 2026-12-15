@@ -1,0 +1,13 @@
+// stones — daily-ten 15 Dec 2026 (OS track).
+// Full stones in a number of pounds: pounds / 14.
+// 7 -> 0; 14 -> 1; 28 -> 2; 140 -> 10.
+fn stones(pounds: int) -> int {
+    return pounds / 14;
+}
+
+fn main() {
+    println(stones(7));
+    println(stones(14));
+    println(stones(28));
+    println(stones(140));
+}

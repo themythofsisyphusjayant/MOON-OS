@@ -1,0 +1,13 @@
+// centuries — daily-ten 15 Dec 2026 (OS track).
+// Full centuries in a number of years: years / 100.
+// 50 -> 0; 150 -> 1; 500 -> 5; 2000 -> 20.
+fn centuries(years: int) -> int {
+    return years / 100;
+}
+
+fn main() {
+    println(centuries(50));
+    println(centuries(150));
+    println(centuries(500));
+    println(centuries(2000));
+}

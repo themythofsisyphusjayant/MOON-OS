@@ -1,0 +1,13 @@
+// sixthpower — daily-ten 15 Dec 2026 (OS track).
+// Sixth power n*n*n*n*n*n.
+// 1 -> 1; 2 -> 64; 3 -> 729; 4 -> 4096.
+fn sixthpower(n: int) -> int {
+    return n * n * n * n * n * n;
+}
+
+fn main() {
+    println(sixthpower(1));
+    println(sixthpower(2));
+    println(sixthpower(3));
+    println(sixthpower(4));
+}
