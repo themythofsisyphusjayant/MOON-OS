@@ -1,0 +1,13 @@
+// fathoms — daily-ten 16 Dec 2026 (OS track).
+// Full fathoms in a number of feet: feet / 6.
+// 5 -> 0; 6 -> 1; 12 -> 2; 60 -> 10.
+fn fathoms(feet: int) -> int {
+    return feet / 6;
+}
+
+fn main() {
+    println(fathoms(5));
+    println(fathoms(6));
+    println(fathoms(12));
+    println(fathoms(60));
+}

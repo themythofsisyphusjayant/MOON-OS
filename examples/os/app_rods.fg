@@ -1,0 +1,13 @@
+// rods — daily-ten 16 Dec 2026 (OS track).
+// Full rods in a number of inches: inches / 198 (1 rod = 16.5 ft = 198 in).
+// 197 -> 0; 198 -> 1; 396 -> 2; 1980 -> 10.
+fn rods(inches: int) -> int {
+    return inches / 198;
+}
+
+fn main() {
+    println(rods(197));
+    println(rods(198));
+    println(rods(396));
+    println(rods(1980));
+}

@@ -1,0 +1,13 @@
+// seventhpower — daily-ten 16 Dec 2026 (OS track).
+// Seventh power n*n*n*n*n*n*n.
+// 1 -> 1; 2 -> 128; 3 -> 2187; 4 -> 16384.
+fn seventhpower(n: int) -> int {
+    return n * n * n * n * n * n * n;
+}
+
+fn main() {
+    println(seventhpower(1));
+    println(seventhpower(2));
+    println(seventhpower(3));
+    println(seventhpower(4));
+}

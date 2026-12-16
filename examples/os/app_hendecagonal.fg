@@ -1,0 +1,13 @@
+// hendecagonal — daily-ten 16 Dec 2026 (OS track).
+// Hendecagonal number n*(9*n-7)/2.
+// 1 -> 1; 2 -> 11; 5 -> 95; 10 -> 415.
+fn hendecagonal(n: int) -> int {
+    return n * (9 * n - 7) / 2;
+}
+
+fn main() {
+    println(hendecagonal(1));
+    println(hendecagonal(2));
+    println(hendecagonal(5));
+    println(hendecagonal(10));
+}

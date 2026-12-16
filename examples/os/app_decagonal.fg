@@ -1,0 +1,13 @@
+// decagonal — daily-ten 16 Dec 2026 (OS track).
+// Decagonal number n*(8*n-6)/2.
+// 1 -> 1; 2 -> 10; 5 -> 85; 10 -> 370.
+fn decagonal(n: int) -> int {
+    return n * (8 * n - 6) / 2;
+}
+
+fn main() {
+    println(decagonal(1));
+    println(decagonal(2));
+    println(decagonal(5));
+    println(decagonal(10));
+}

@@ -1,0 +1,13 @@
+// lustrum — daily-ten 16 Dec 2026 (OS track).
+// Full lustrums (5 years) in a number of years: years / 5.
+// 4 -> 0; 5 -> 1; 10 -> 2; 50 -> 10.
+fn lustrum(years: int) -> int {
+    return years / 5;
+}
+
+fn main() {
+    println(lustrum(4));
+    println(lustrum(5));
+    println(lustrum(10));
+    println(lustrum(50));
+}

@@ -1,0 +1,13 @@
+// cables — daily-ten 16 Dec 2026 (OS track).
+// Full cables in a number of feet: feet / 720 (1 cable = 120 fathoms).
+// 719 -> 0; 720 -> 1; 1440 -> 2; 7200 -> 10.
+fn cables(feet: int) -> int {
+    return feet / 720;
+}
+
+fn main() {
+    println(cables(719));
+    println(cables(720));
+    println(cables(1440));
+    println(cables(7200));
+}

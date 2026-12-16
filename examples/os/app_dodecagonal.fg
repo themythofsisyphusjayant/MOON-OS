@@ -1,0 +1,13 @@
+// dodecagonal — daily-ten 16 Dec 2026 (OS track).
+// Dodecagonal number n*(10*n-8)/2.
+// 1 -> 1; 2 -> 12; 5 -> 105; 10 -> 460.
+fn dodecagonal(n: int) -> int {
+    return n * (10 * n - 8) / 2;
+}
+
+fn main() {
+    println(dodecagonal(1));
+    println(dodecagonal(2));
+    println(dodecagonal(5));
+    println(dodecagonal(10));
+}

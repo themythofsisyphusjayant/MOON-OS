@@ -1,0 +1,13 @@
+// acres — daily-ten 16 Dec 2026 (OS track).
+// Full acres in a number of square feet: sqft / 43560.
+// 43559 -> 0; 43560 -> 1; 87120 -> 2; 435600 -> 10.
+fn acres(sqft: int) -> int {
+    return sqft / 43560;
+}
+
+fn main() {
+    println(acres(43559));
+    println(acres(43560));
+    println(acres(87120));
+    println(acres(435600));
+}
