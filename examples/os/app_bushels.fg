@@ -1,0 +1,13 @@
+// bushels — daily-ten 17 Dec 2026 (OS track).
+// Full bushels (4 pecks each) in pecks: pecks / 4.
+// 3 -> 0; 4 -> 1; 8 -> 2; 40 -> 10.
+fn bushels(pecks: int) -> int {
+    return pecks / 4;
+}
+
+fn main() {
+    println(bushels(3));
+    println(bushels(4));
+    println(bushels(8));
+    println(bushels(40));
+}

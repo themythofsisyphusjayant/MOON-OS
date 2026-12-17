@@ -1,0 +1,13 @@
+// tridecagonal — daily-ten 17 Dec 2026 (OS track).
+// Tridecagonal number n*(11*n-9)/2.
+// 1 -> 1; 2 -> 13; 5 -> 115; 10 -> 505.
+fn tridecagonal(n: int) -> int {
+    return n * (11 * n - 9) / 2;
+}
+
+fn main() {
+    println(tridecagonal(1));
+    println(tridecagonal(2));
+    println(tridecagonal(5));
+    println(tridecagonal(10));
+}

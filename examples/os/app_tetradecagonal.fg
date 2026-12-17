@@ -1,0 +1,13 @@
+// tetradecagonal — daily-ten 17 Dec 2026 (OS track).
+// Tetradecagonal number n*(12*n-10)/2.
+// 1 -> 1; 2 -> 14; 5 -> 125; 10 -> 550.
+fn tetradecagonal(n: int) -> int {
+    return n * (12 * n - 10) / 2;
+}
+
+fn main() {
+    println(tetradecagonal(1));
+    println(tetradecagonal(2));
+    println(tetradecagonal(5));
+    println(tetradecagonal(10));
+}

@@ -1,0 +1,13 @@
+// pints — daily-ten 17 Dec 2026 (OS track).
+// Full pints (8 fluid ounces each) in fluid ounces: floz / 8.
+// 7 -> 0; 8 -> 1; 16 -> 2; 80 -> 10.
+fn pints(floz: int) -> int {
+    return floz / 8;
+}
+
+fn main() {
+    println(pints(7));
+    println(pints(8));
+    println(pints(16));
+    println(pints(80));
+}

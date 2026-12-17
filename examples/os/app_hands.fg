@@ -1,0 +1,13 @@
+// hands — daily-ten 17 Dec 2026 (OS track).
+// Full hands (4 inches each) in inches: inches / 4.
+// 3 -> 0; 4 -> 1; 8 -> 2; 40 -> 10.
+fn hands(inches: int) -> int {
+    return inches / 4;
+}
+
+fn main() {
+    println(hands(3));
+    println(hands(4));
+    println(hands(8));
+    println(hands(40));
+}

@@ -1,0 +1,13 @@
+// spans — daily-ten 17 Dec 2026 (OS track).
+// Full spans (9 inches each) in inches: inches / 9.
+// 8 -> 0; 9 -> 1; 18 -> 2; 90 -> 10.
+fn spans(inches: int) -> int {
+    return inches / 9;
+}
+
+fn main() {
+    println(spans(8));
+    println(spans(9));
+    println(spans(18));
+    println(spans(90));
+}

@@ -1,0 +1,15 @@
+// eighthpower — daily-ten 17 Dec 2026 (OS track).
+// Eighth power n^8.
+// 1 -> 1; 2 -> 256; 3 -> 6561; 4 -> 65536.
+fn eighthpower(n: int) -> int {
+    let n2: int = n * n;
+    let n4: int = n2 * n2;
+    return n4 * n4;
+}
+
+fn main() {
+    println(eighthpower(1));
+    println(eighthpower(2));
+    println(eighthpower(3));
+    println(eighthpower(4));
+}

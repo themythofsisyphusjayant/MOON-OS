@@ -1,0 +1,13 @@
+// ells — daily-ten 17 Dec 2026 (OS track).
+// Full ells (45 inches each) in inches: inches / 45.
+// 44 -> 0; 45 -> 1; 90 -> 2; 450 -> 10.
+fn ells(inches: int) -> int {
+    return inches / 45;
+}
+
+fn main() {
+    println(ells(44));
+    println(ells(45));
+    println(ells(90));
+    println(ells(450));
+}

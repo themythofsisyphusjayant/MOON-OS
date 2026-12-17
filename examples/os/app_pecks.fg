@@ -1,0 +1,13 @@
+// pecks — daily-ten 17 Dec 2026 (OS track).
+// Full pecks (8 quarts each) in quarts: quarts / 8.
+// 7 -> 0; 8 -> 1; 16 -> 2; 80 -> 10.
+fn pecks(quarts: int) -> int {
+    return quarts / 8;
+}
+
+fn main() {
+    println(pecks(7));
+    println(pecks(8));
+    println(pecks(16));
+    println(pecks(80));
+}
