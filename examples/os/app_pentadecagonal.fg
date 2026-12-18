@@ -1,0 +1,13 @@
+// pentadecagonal — daily-ten 18 Dec 2026 (OS track).
+// Pentadecagonal number n*(13*n-11)/2.
+// 1 -> 1; 2 -> 15; 5 -> 135; 10 -> 595.
+fn pentadecagonal(n: int) -> int {
+    return n * (13 * n - 11) / 2;
+}
+
+fn main() {
+    println(pentadecagonal(1));
+    println(pentadecagonal(2));
+    println(pentadecagonal(5));
+    println(pentadecagonal(10));
+}

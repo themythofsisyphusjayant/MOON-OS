@@ -1,0 +1,13 @@
+// quarts — daily-ten 18 Dec 2026 (OS track).
+// Full quarts (2 pints each) in pints: pints / 2.
+// 1 -> 0; 2 -> 1; 4 -> 2; 20 -> 10.
+fn quarts(pints: int) -> int {
+    return pints / 2;
+}
+
+fn main() {
+    println(quarts(1));
+    println(quarts(2));
+    println(quarts(4));
+    println(quarts(20));
+}

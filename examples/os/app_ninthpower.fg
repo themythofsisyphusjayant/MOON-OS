@@ -1,0 +1,16 @@
+// ninthpower — daily-ten 18 Dec 2026 (OS track).
+// Ninth power n^9 by repeated multiplication.
+// 1 -> 1; 2 -> 512; 3 -> 19683; 4 -> 262144.
+fn ninthpower(n: int) -> int {
+    let sq = n * n;
+    let fourth = sq * sq;
+    let eighth = fourth * fourth;
+    return eighth * n;
+}
+
+fn main() {
+    println(ninthpower(1));
+    println(ninthpower(2));
+    println(ninthpower(3));
+    println(ninthpower(4));
+}

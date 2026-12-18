@@ -1,0 +1,13 @@
+// pounds — daily-ten 18 Dec 2026 (OS track).
+// Full pounds (16 ounces each) in ounces: ounces / 16.
+// 15 -> 0; 16 -> 1; 32 -> 2; 160 -> 10.
+fn pounds(ounces: int) -> int {
+    return ounces / 16;
+}
+
+fn main() {
+    println(pounds(15));
+    println(pounds(16));
+    println(pounds(32));
+    println(pounds(160));
+}

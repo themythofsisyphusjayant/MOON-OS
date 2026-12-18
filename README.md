@@ -44,20 +44,20 @@ The language is the foundation: Qasida's freestanding mode (`--freestanding`), r
 
 ## Contents
 
-Counted from this tree, 17 Dec 2026 (re-verified for this README):
+Counted from this tree, 18 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 426 `.fg` files — 27,106 lines |
+| Qasida sources | 436 `.fg` files — 27,239 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
-| App sources | 300 `app_*.fg` — 7,610 lines |
+| App sources | 310 `app_*.fg` — 7,743 lines |
 | JalOS (simulated prototype) | `jalos.fg` — 1,408 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
-| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 26 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–17 Dec 2026) |
+| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 27 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–18 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 26,974 lines); the 300 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 27,239 lines); the 310 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -68,11 +68,11 @@ The kernels dominate the tree (18,088 of 26,974 lines); the 300 app sources are 
 | Unified kernel | All Phase F subsystems in one kernel, one memory map; idle task integrated 13 Nov 2026 |
 | Desktop | Interactive desktop (pointer, drag, close, live clock), Finder, Terminal — SOC2-only tests, currently skipped (see below) |
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
-| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–17 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
+| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–18 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 250 apps in 25 days
+### Daily app batches — 270 apps in 27 days
 
-Two hundred and sixty of the 300 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–17 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+Two hundred and seventy of the 310 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–18 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -102,6 +102,7 @@ Two hundred and sixty of the 300 app sources landed 13–20 Nov, 28 Nov–6 Dec 
 | 15 Dec | heptagonal, octagonal, centuries, millennia, reams, quires, stones, furlongs, leagues, sixthpower |
 | 16 Dec | nonagonal, decagonal, hendecagonal, dodecagonal, seventhpower, fathoms, rods, acres, cables, lustrum |
 | 17 Dec | tridecagonal, tetradecagonal, eighthpower, chains, pints, pecks, bushels, ells, spans, hands |
+| 18 Dec | pentadecagonal, hexadecagonal, ninthpower, gallons, quarts, firkins, hogsheads, yards, miles, pounds |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -154,6 +155,8 @@ Fresh full standalone run, 14 Dec 2026 (same runner, `blackmoon-iso/os-20261214/
 Fresh full standalone run, 15 Dec 2026 (same runner, `blackmoon-iso/os-20261215/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 298.6 s** — the kernel suite is unchanged-green after the 15 Dec app batch. The 15 Dec batch itself is covered by its own test, `tests/test_daily_20261215_os.py` — **40 checks, 0 failures, both compilers** (heptagonal, octagonal, centuries, millennia, reams, quires, stones, furlongs, leagues, sixthpower).
 
 Fresh full standalone run, 17 Dec 2026 (same runner, `blackmoon-iso/os-20261217/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 29.9 s** — the kernel suite is unchanged-green after the 17 Dec app batch. The 17 Dec batch itself is covered by its own test, `tests/test_daily_20261217_os.py` — **40 checks, 0 failures, both compilers** (tridecagonal, tetradecagonal, eighthpower, chains, pints, pecks, bushels, ells, spans, hands).
+
+Fresh full standalone run, 18 Dec 2026 (same runner, `blackmoon-iso/os-20261218/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 31.3 s** — the kernel suite is unchanged-green after the 18 Dec app batch. The 18 Dec batch itself is covered by its own test, `tests/test_daily_20261218_os.py` — **40 checks, 0 failures, both compilers** (pentadecagonal, hexadecagonal, ninthpower, gallons, quarts, firkins, hogsheads, yards, miles, pounds).
 
 ## Reproduce
 

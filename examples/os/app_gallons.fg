@@ -1,0 +1,13 @@
+// gallons — daily-ten 18 Dec 2026 (OS track).
+// Full gallons (8 pints each) in pints: pints / 8.
+// 7 -> 0; 8 -> 1; 16 -> 2; 80 -> 10.
+fn gallons(pints: int) -> int {
+    return pints / 8;
+}
+
+fn main() {
+    println(gallons(7));
+    println(gallons(8));
+    println(gallons(16));
+    println(gallons(80));
+}

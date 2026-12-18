@@ -1,0 +1,13 @@
+// hogsheads — daily-ten 18 Dec 2026 (OS track).
+// Full hogsheads (63 gallons each) in gallons: gallons / 63.
+// 62 -> 0; 63 -> 1; 126 -> 2; 630 -> 10.
+fn hogsheads(gallons: int) -> int {
+    return gallons / 63;
+}
+
+fn main() {
+    println(hogsheads(62));
+    println(hogsheads(63));
+    println(hogsheads(126));
+    println(hogsheads(630));
+}

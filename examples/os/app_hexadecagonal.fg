@@ -1,0 +1,13 @@
+// hexadecagonal — daily-ten 18 Dec 2026 (OS track).
+// Hexadecagonal number n*(7*n-6).
+// 1 -> 1; 2 -> 16; 5 -> 145; 10 -> 640.
+fn hexadecagonal(n: int) -> int {
+    return n * (7 * n - 6);
+}
+
+fn main() {
+    println(hexadecagonal(1));
+    println(hexadecagonal(2));
+    println(hexadecagonal(5));
+    println(hexadecagonal(10));
+}

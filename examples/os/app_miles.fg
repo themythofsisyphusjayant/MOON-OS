@@ -1,0 +1,13 @@
+// miles — daily-ten 18 Dec 2026 (OS track).
+// Full miles (1760 yards each) in yards: yards / 1760.
+// 1759 -> 0; 1760 -> 1; 3520 -> 2; 17600 -> 10.
+fn miles(yards: int) -> int {
+    return yards / 1760;
+}
+
+fn main() {
+    println(miles(1759));
+    println(miles(1760));
+    println(miles(3520));
+    println(miles(17600));
+}

@@ -1,0 +1,13 @@
+// firkins — daily-ten 18 Dec 2026 (OS track).
+// Full firkins (9 gallons each) in gallons: gallons / 9.
+// 8 -> 0; 9 -> 1; 18 -> 2; 90 -> 10.
+fn firkins(gallons: int) -> int {
+    return gallons / 9;
+}
+
+fn main() {
+    println(firkins(8));
+    println(firkins(9));
+    println(firkins(18));
+    println(firkins(90));
+}
