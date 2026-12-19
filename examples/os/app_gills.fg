@@ -1,0 +1,13 @@
+// gills — daily-ten 19 Dec 2026 (OS track).
+// Full gills (4 fluid ounces each) in fluid ounces: ounces / 4.
+// 3 -> 0; 4 -> 1; 8 -> 2; 40 -> 10.
+fn gills(ounces: int) -> int {
+    return ounces / 4;
+}
+
+fn main() {
+    println(gills(3));
+    println(gills(4));
+    println(gills(8));
+    println(gills(40));
+}

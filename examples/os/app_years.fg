@@ -1,0 +1,13 @@
+// years — daily-ten 19 Dec 2026 (OS track).
+// Full years (12 months each) in months: months / 12.
+// 11 -> 0; 12 -> 1; 24 -> 2; 120 -> 10.
+fn years(months: int) -> int {
+    return months / 12;
+}
+
+fn main() {
+    println(years(11));
+    println(years(12));
+    println(years(24));
+    println(years(120));
+}

@@ -1,0 +1,13 @@
+// olympiads — daily-ten 19 Dec 2026 (OS track).
+// Full olympiads (4 years each) in years: years / 4.
+// 3 -> 0; 4 -> 1; 8 -> 2; 40 -> 10.
+fn olympiads(years: int) -> int {
+    return years / 4;
+}
+
+fn main() {
+    println(olympiads(3));
+    println(olympiads(4));
+    println(olympiads(8));
+    println(olympiads(40));
+}

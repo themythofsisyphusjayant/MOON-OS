@@ -1,0 +1,13 @@
+// tons — daily-ten 19 Dec 2026 (OS track).
+// Full short tons (2000 pounds each) in pounds: pounds / 2000.
+// 1999 -> 0; 2000 -> 1; 4000 -> 2; 20000 -> 10.
+fn tons(pounds: int) -> int {
+    return pounds / 2000;
+}
+
+fn main() {
+    println(tons(1999));
+    println(tons(2000));
+    println(tons(4000));
+    println(tons(20000));
+}

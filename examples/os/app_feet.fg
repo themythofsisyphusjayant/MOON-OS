@@ -1,0 +1,13 @@
+// feet — daily-ten 19 Dec 2026 (OS track).
+// Full feet (12 inches each) in inches: inches / 12.
+// 11 -> 0; 12 -> 1; 24 -> 2; 120 -> 10.
+fn feet(inches: int) -> int {
+    return inches / 12;
+}
+
+fn main() {
+    println(feet(11));
+    println(feet(12));
+    println(feet(24));
+    println(feet(120));
+}

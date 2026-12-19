@@ -1,0 +1,13 @@
+// octadecagonal — daily-ten 19 Dec 2026 (OS track).
+// Octadecagonal number n*(8*n-7).
+// 1 -> 1; 2 -> 18; 5 -> 165; 10 -> 730.
+fn octadecagonal(n: int) -> int {
+    return n * (8 * n - 7);
+}
+
+fn main() {
+    println(octadecagonal(1));
+    println(octadecagonal(2));
+    println(octadecagonal(5));
+    println(octadecagonal(10));
+}

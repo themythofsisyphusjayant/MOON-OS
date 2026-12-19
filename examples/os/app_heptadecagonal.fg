@@ -1,0 +1,13 @@
+// heptadecagonal — daily-ten 19 Dec 2026 (OS track).
+// Heptadecagonal number n*(15*n-13)/2.
+// 1 -> 1; 2 -> 17; 5 -> 155; 10 -> 685.
+fn heptadecagonal(n: int) -> int {
+    return n * (15 * n - 13) / 2;
+}
+
+fn main() {
+    println(heptadecagonal(1));
+    println(heptadecagonal(2));
+    println(heptadecagonal(5));
+    println(heptadecagonal(10));
+}

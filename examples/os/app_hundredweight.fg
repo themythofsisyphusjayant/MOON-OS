@@ -1,0 +1,13 @@
+// hundredweight — daily-ten 19 Dec 2026 (OS track).
+// Full hundredweight (112 pounds each) in pounds: pounds / 112.
+// 111 -> 0; 112 -> 1; 224 -> 2; 1120 -> 10.
+fn hundredweight(pounds: int) -> int {
+    return pounds / 112;
+}
+
+fn main() {
+    println(hundredweight(111));
+    println(hundredweight(112));
+    println(hundredweight(224));
+    println(hundredweight(1120));
+}
