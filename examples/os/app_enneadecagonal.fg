@@ -1,0 +1,13 @@
+// enneadecagonal — daily-ten 20 Dec 2026 (OS track).
+// Enneadecagonal number n*(17*n-15)/2.
+// 1 -> 1; 2 -> 19; 5 -> 175; 10 -> 775.
+fn enneadecagonal(n: int) -> int {
+    return n * (17 * n - 15) / 2;
+}
+
+fn main() {
+    println(enneadecagonal(1));
+    println(enneadecagonal(2));
+    println(enneadecagonal(5));
+    println(enneadecagonal(10));
+}

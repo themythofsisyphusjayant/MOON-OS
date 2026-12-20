@@ -1,0 +1,13 @@
+// icosagonal — daily-ten 20 Dec 2026 (OS track).
+// Icosagonal number n*(9*n-8).
+// 1 -> 1; 2 -> 20; 5 -> 185; 10 -> 820.
+fn icosagonal(n: int) -> int {
+    return n * (9 * n - 8);
+}
+
+fn main() {
+    println(icosagonal(1));
+    println(icosagonal(2));
+    println(icosagonal(5));
+    println(icosagonal(10));
+}

@@ -1,0 +1,13 @@
+// days — daily-ten 20 Dec 2026 (OS track).
+// Full days in hours: hours / 24.
+// 23 -> 0; 24 -> 1; 48 -> 2; 240 -> 10.
+fn days(n: int) -> int {
+    return n / 24;
+}
+
+fn main() {
+    println(days(23));
+    println(days(24));
+    println(days(48));
+    println(days(240));
+}

@@ -1,0 +1,13 @@
+// litres — daily-ten 20 Dec 2026 (OS track).
+// Full litres in millilitres: millilitres / 1000.
+// 999 -> 0; 1000 -> 1; 2000 -> 2; 10000 -> 10.
+fn litres(n: int) -> int {
+    return n / 1000;
+}
+
+fn main() {
+    println(litres(999));
+    println(litres(1000));
+    println(litres(2000));
+    println(litres(10000));
+}
