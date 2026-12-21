@@ -1,0 +1,19 @@
+// twelfthpower — daily-ten 21 Dec 2026 (OS track).
+// Twelfth power n^12 by repeated multiplication.
+// 1 -> 1; 2 -> 4096; 3 -> 531441; 4 -> 16777216.
+fn twelfthpower(n: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 0;
+    while i < 12 {
+        r = r * n;
+        i = i + 1;
+    }
+    return r;
+}
+
+fn main() {
+    println(twelfthpower(1));
+    println(twelfthpower(2));
+    println(twelfthpower(3));
+    println(twelfthpower(4));
+}

@@ -1,0 +1,13 @@
+// icosidigonal — daily-ten 21 Dec 2026 (OS track).
+// Icosidigonal number n*(20*n-18)/2.
+// 1 -> 1; 2 -> 22; 5 -> 205; 10 -> 910.
+fn icosidigonal(n: int) -> int {
+    return n * (20 * n - 18) / 2;
+}
+
+fn main() {
+    println(icosidigonal(1));
+    println(icosidigonal(2));
+    println(icosidigonal(5));
+    println(icosidigonal(10));
+}

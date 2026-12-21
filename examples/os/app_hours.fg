@@ -1,0 +1,13 @@
+// hours — daily-ten 21 Dec 2026 (OS track).
+// Full hours in minutes: minutes / 60.
+// 59 -> 0; 60 -> 1; 120 -> 2; 600 -> 10.
+fn hours(n: int) -> int {
+    return n / 60;
+}
+
+fn main() {
+    println(hours(59));
+    println(hours(60));
+    println(hours(120));
+    println(hours(600));
+}

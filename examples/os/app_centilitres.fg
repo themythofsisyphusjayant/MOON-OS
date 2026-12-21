@@ -1,0 +1,13 @@
+// centilitres — daily-ten 21 Dec 2026 (OS track).
+// Full centilitres in millilitres: millilitres / 10.
+// 9 -> 0; 10 -> 1; 20 -> 2; 100 -> 10.
+fn centilitres(n: int) -> int {
+    return n / 10;
+}
+
+fn main() {
+    println(centilitres(9));
+    println(centilitres(10));
+    println(centilitres(20));
+    println(centilitres(100));
+}
