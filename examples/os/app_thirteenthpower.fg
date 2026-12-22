@@ -1,0 +1,19 @@
+// thirteenthpower — daily-ten 22 Dec 2026 (OS track).
+// Thirteenth power n^13 by repeated multiplication.
+// 1 -> 1; 2 -> 8192; 3 -> 1594323; 4 -> 67108864.
+fn thirteenthpower(n: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 0;
+    while i < 13 {
+        r = r * n;
+        i = i + 1;
+    }
+    return r;
+}
+
+fn main() {
+    println(thirteenthpower(1));
+    println(thirteenthpower(2));
+    println(thirteenthpower(3));
+    println(thirteenthpower(4));
+}

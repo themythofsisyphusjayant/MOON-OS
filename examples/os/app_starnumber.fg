@@ -1,0 +1,13 @@
+// starnumber — daily-ten 22 Dec 2026 (OS track).
+// Star number 6*n*(n-1)+1.
+// 1 -> 1; 2 -> 13; 5 -> 121; 10 -> 541.
+fn starnumber(n: int) -> int {
+    return 6 * n * (n - 1) + 1;
+}
+
+fn main() {
+    println(starnumber(1));
+    println(starnumber(2));
+    println(starnumber(5));
+    println(starnumber(10));
+}

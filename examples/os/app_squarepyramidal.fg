@@ -1,0 +1,13 @@
+// squarepyramidal — daily-ten 22 Dec 2026 (OS track).
+// Square pyramidal number n*(n+1)*(2*n+1)/6.
+// 1 -> 1; 2 -> 5; 5 -> 55; 10 -> 385.
+fn squarepyramidal(n: int) -> int {
+    return n * (n + 1) * (2 * n + 1) / 6;
+}
+
+fn main() {
+    println(squarepyramidal(1));
+    println(squarepyramidal(2));
+    println(squarepyramidal(5));
+    println(squarepyramidal(10));
+}

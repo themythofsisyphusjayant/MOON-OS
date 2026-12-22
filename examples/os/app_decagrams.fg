@@ -1,0 +1,13 @@
+// decagrams — daily-ten 22 Dec 2026 (OS track).
+// Full decagrams in grams: grams / 10.
+// 9 -> 0; 10 -> 1; 20 -> 2; 100 -> 10.
+fn decagrams(n: int) -> int {
+    return n / 10;
+}
+
+fn main() {
+    println(decagrams(9));
+    println(decagrams(10));
+    println(decagrams(20));
+    println(decagrams(100));
+}

@@ -1,0 +1,13 @@
+// tetrahedral — daily-ten 22 Dec 2026 (OS track).
+// Tetrahedral number n*(n+1)*(n+2)/6.
+// 1 -> 1; 2 -> 4; 5 -> 35; 10 -> 220.
+fn tetrahedral(n: int) -> int {
+    return n * (n + 1) * (n + 2) / 6;
+}
+
+fn main() {
+    println(tetrahedral(1));
+    println(tetrahedral(2));
+    println(tetrahedral(5));
+    println(tetrahedral(10));
+}

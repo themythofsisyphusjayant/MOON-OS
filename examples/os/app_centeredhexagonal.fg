@@ -1,0 +1,13 @@
+// centeredhexagonal — daily-ten 22 Dec 2026 (OS track).
+// Centered hexagonal number 3*n*(n-1)+1.
+// 1 -> 1; 2 -> 7; 5 -> 61; 10 -> 271.
+fn centeredhexagonal(n: int) -> int {
+    return 3 * n * (n - 1) + 1;
+}
+
+fn main() {
+    println(centeredhexagonal(1));
+    println(centeredhexagonal(2));
+    println(centeredhexagonal(5));
+    println(centeredhexagonal(10));
+}

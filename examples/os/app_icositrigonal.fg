@@ -1,0 +1,13 @@
+// icositrigonal — daily-ten 22 Dec 2026 (OS track).
+// Icositrigonal number n*(21*n-19)/2.
+// 1 -> 1; 2 -> 23; 5 -> 215; 10 -> 955.
+fn icositrigonal(n: int) -> int {
+    return n * (21 * n - 19) / 2;
+}
+
+fn main() {
+    println(icositrigonal(1));
+    println(icositrigonal(2));
+    println(icositrigonal(5));
+    println(icositrigonal(10));
+}

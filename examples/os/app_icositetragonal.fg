@@ -1,0 +1,13 @@
+// icositetragonal — daily-ten 22 Dec 2026 (OS track).
+// Icositetragonal number n*(22*n-20)/2.
+// 1 -> 1; 2 -> 24; 5 -> 225; 10 -> 1000.
+fn icositetragonal(n: int) -> int {
+    return n * (22 * n - 20) / 2;
+}
+
+fn main() {
+    println(icositetragonal(1));
+    println(icositetragonal(2));
+    println(icositetragonal(5));
+    println(icositetragonal(10));
+}
