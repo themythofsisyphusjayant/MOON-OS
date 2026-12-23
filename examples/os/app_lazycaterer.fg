@@ -1,0 +1,14 @@
+// lazycaterer — daily-ten 23 Dec 2026 (OS track).
+// Lazy caterer's number: max pieces from n straight cuts,
+// n*(n+1)/2 + 1.
+// 0 -> 1; 2 -> 4; 5 -> 16; 10 -> 56.
+fn lazy_caterer(n: int) -> int {
+    return n * (n + 1) / 2 + 1;
+}
+
+fn main() {
+    println(lazy_caterer(0));
+    println(lazy_caterer(2));
+    println(lazy_caterer(5));
+    println(lazy_caterer(10));
+}

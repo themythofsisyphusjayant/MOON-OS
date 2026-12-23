@@ -1,0 +1,23 @@
+// pell — daily-ten 23 Dec 2026 (OS track).
+// Pell number: P(0)=0, P(1)=1, P(n)=2*P(n-1)+P(n-2)
+// (0, 1, 2, 5, 12, 29, ...).
+// 0 -> 0; 5 -> 29; 8 -> 408; 10 -> 2378.
+fn pell(n: int) -> int {
+    let mut a: int = 0;
+    let mut b: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        let t: int = 2 * b + a;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() {
+    println(pell(0));
+    println(pell(5));
+    println(pell(8));
+    println(pell(10));
+}

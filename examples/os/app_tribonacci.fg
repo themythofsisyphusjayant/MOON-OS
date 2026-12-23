@@ -1,0 +1,25 @@
+// tribonacci — daily-ten 23 Dec 2026 (OS track).
+// Tribonacci number: T(0)=0, T(1)=0, T(2)=1,
+// T(n)=T(n-1)+T(n-2)+T(n-3) (0, 0, 1, 1, 2, 4, 7, 13, ...).
+// 0 -> 0; 7 -> 13; 10 -> 81; 13 -> 504.
+fn tribonacci(n: int) -> int {
+    let mut a: int = 0;
+    let mut b: int = 0;
+    let mut c: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        let t: int = a + b + c;
+        a = b;
+        b = c;
+        c = t;
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() {
+    println(tribonacci(0));
+    println(tribonacci(7));
+    println(tribonacci(10));
+    println(tribonacci(13));
+}

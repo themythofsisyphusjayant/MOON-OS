@@ -1,0 +1,35 @@
+// primorial — daily-ten 23 Dec 2026 (OS track).
+// Primorial of the first n primes: product of the first n
+// primes (2, 6, 30, 210, 2310, 30030, ...).
+// 1 -> 2; 3 -> 30; 5 -> 2310; 6 -> 30030.
+fn is_prime(n: int) -> bool {
+    let mut d: int = 2;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d = d + 1;
+    }
+    return true;
+}
+
+fn primorial(n: int) -> int {
+    let mut result: int = 1;
+    let mut found: int = 0;
+    let mut cand: int = 2;
+    while found < n {
+        if is_prime(cand) {
+            result = result * cand;
+            found = found + 1;
+        }
+        cand = cand + 1;
+    }
+    return result;
+}
+
+fn main() {
+    println(primorial(1));
+    println(primorial(3));
+    println(primorial(5));
+    println(primorial(6));
+}

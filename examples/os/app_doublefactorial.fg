@@ -1,0 +1,20 @@
+// doublefactorial — daily-ten 23 Dec 2026 (OS track).
+// Double factorial n!!: product of n, n-2, n-4, ... down to
+// 1 or 2, with 0!! = 1.
+// 0 -> 1; 5 -> 15; 9 -> 945; 10 -> 3840.
+fn double_factorial(n: int) -> int {
+    let mut result: int = 1;
+    let mut k: int = n;
+    while k > 1 {
+        result = result * k;
+        k = k - 2;
+    }
+    return result;
+}
+
+fn main() {
+    println(double_factorial(0));
+    println(double_factorial(5));
+    println(double_factorial(9));
+    println(double_factorial(10));
+}

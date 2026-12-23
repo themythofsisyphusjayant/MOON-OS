@@ -1,0 +1,14 @@
+// cakenumber — daily-ten 23 Dec 2026 (OS track).
+// Cake number: max pieces from n plane cuts,
+// (n*n*n + 5*n + 6) / 6.
+// 0 -> 1; 3 -> 8; 5 -> 26; 10 -> 176.
+fn cake_number(n: int) -> int {
+    return (n * n * n + 5 * n + 6) / 6;
+}
+
+fn main() {
+    println(cake_number(0));
+    println(cake_number(3));
+    println(cake_number(5));
+    println(cake_number(10));
+}
