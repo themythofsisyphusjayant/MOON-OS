@@ -1,0 +1,23 @@
+// leonardo — daily-ten 24 Dec 2026 (OS track).
+// Leonardo number: L(0)=1, L(1)=1, L(n)=L(n-1)+L(n-2)+1
+// (1, 1, 3, 5, 9, 15, 25, 41, 67, ...).
+// 0 -> 1; 5 -> 15; 8 -> 67; 10 -> 177.
+fn leonardo(n: int) -> int {
+    let mut a: int = 1;
+    let mut b: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        let t: int = a + b + 1;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() {
+    println(leonardo(0));
+    println(leonardo(5));
+    println(leonardo(8));
+    println(leonardo(10));
+}

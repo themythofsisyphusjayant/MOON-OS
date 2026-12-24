@@ -1,0 +1,26 @@
+// involution — daily-ten 24 Dec 2026 (OS track).
+// Involution count: a(0)=1, a(1)=1,
+// a(n)=a(n-1)+(n-1)*a(n-2) (1, 1, 2, 4, 10, 26, 76, ...).
+// 0 -> 1; 5 -> 26; 8 -> 764; 10 -> 9496.
+fn involution(n: int) -> int {
+    if n < 2 {
+        return 1;
+    }
+    let mut a: int = 1;
+    let mut b: int = 1;
+    let mut i: int = 2;
+    while i <= n {
+        let t: int = b + (i - 1) * a;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    return b;
+}
+
+fn main() {
+    println(involution(0));
+    println(involution(5));
+    println(involution(8));
+    println(involution(10));
+}

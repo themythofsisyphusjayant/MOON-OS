@@ -1,0 +1,25 @@
+// narayana — daily-ten 24 Dec 2026 (OS track).
+// Narayana's cows: N(0)=0, N(1)=1, N(2)=1,
+// N(n)=N(n-1)+N(n-3) (0, 1, 1, 1, 2, 3, 4, 6, 9, 13, ...).
+// 0 -> 0; 6 -> 4; 9 -> 13; 12 -> 41.
+fn narayana(n: int) -> int {
+    let mut a: int = 0;
+    let mut b: int = 1;
+    let mut c: int = 1;
+    let mut i: int = 0;
+    while i < n {
+        let t: int = c + a;
+        a = b;
+        b = c;
+        c = t;
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() {
+    println(narayana(0));
+    println(narayana(6));
+    println(narayana(9));
+    println(narayana(12));
+}
