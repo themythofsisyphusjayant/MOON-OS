@@ -1,0 +1,23 @@
+// fermat — daily-ten 25 Dec 2026 (OS track).
+// Fermat number: F(n)=2^(2^n)+1 (3, 5, 17, 257, 65537, ...).
+// 0 -> 3; 1 -> 5; 2 -> 17; 4 -> 65537.
+fn power(base: int, exp: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 0;
+    while i < exp {
+        r = r * base;
+        i = i + 1;
+    }
+    return r;
+}
+
+fn fermat(n: int) -> int {
+    return power(2, power(2, n)) + 1;
+}
+
+fn main() {
+    println(fermat(0));
+    println(fermat(1));
+    println(fermat(2));
+    println(fermat(4));
+}

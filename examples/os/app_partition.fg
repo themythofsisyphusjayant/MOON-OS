@@ -1,0 +1,27 @@
+// partition — daily-ten 25 Dec 2026 (OS track).
+// Integer partitions p(n) (1, 1, 2, 3, 5, 7, 11, 15, 22,
+// 30, 42, ...), via parts(n,k)=parts(n,k-1)+parts(n-k,k).
+// 0 -> 1; 5 -> 7; 8 -> 22; 10 -> 42.
+fn parts(n: int, k: int) -> int {
+    if n == 0 {
+        return 1;
+    }
+    if n < 0 {
+        return 0;
+    }
+    if k == 0 {
+        return 0;
+    }
+    return parts(n, k - 1) + parts(n - k, k);
+}
+
+fn partition(n: int) -> int {
+    return parts(n, n);
+}
+
+fn main() {
+    println(partition(0));
+    println(partition(5));
+    println(partition(8));
+    println(partition(10));
+}

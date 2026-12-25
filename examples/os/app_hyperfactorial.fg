@@ -1,0 +1,30 @@
+// hyperfactorial — daily-ten 25 Dec 2026 (OS track).
+// Hyperfactorial H(n)=1^1*2^2*...*n^n
+// (1, 1, 4, 108, 27648, ...).
+// 0 -> 1; 2 -> 4; 3 -> 108; 4 -> 27648.
+fn power(base: int, exp: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 0;
+    while i < exp {
+        r = r * base;
+        i = i + 1;
+    }
+    return r;
+}
+
+fn hyperfactorial(n: int) -> int {
+    let mut r: int = 1;
+    let mut i: int = 1;
+    while i <= n {
+        r = r * power(i, i);
+        i = i + 1;
+    }
+    return r;
+}
+
+fn main() {
+    println(hyperfactorial(0));
+    println(hyperfactorial(2));
+    println(hyperfactorial(3));
+    println(hyperfactorial(4));
+}

@@ -1,0 +1,23 @@
+// eulerian — daily-ten 25 Dec 2026 (OS track).
+// Eulerian number A(n,m): A(n,0)=1,
+// A(n,m)=(n-m)*A(n-1,m-1)+(m+1)*A(n-1,m).
+// Rows: 1 / 1,1 / 1,4,1 / 1,11,11,1 / 1,26,66,26,1 /
+// 1,57,302,302,57,1.
+// (1,0) -> 1; (4,1) -> 11; (5,2) -> 66; (6,2) -> 302.
+fn eulerian(n: int, m: int) -> int {
+    if m == 0 {
+        return 1;
+    }
+    if m >= n {
+        return 0;
+    }
+    return (n - m) * eulerian(n - 1, m - 1)
+        + (m + 1) * eulerian(n - 1, m);
+}
+
+fn main() {
+    println(eulerian(1, 0));
+    println(eulerian(4, 1));
+    println(eulerian(5, 2));
+    println(eulerian(6, 2));
+}

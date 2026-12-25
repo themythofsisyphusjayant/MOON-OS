@@ -1,0 +1,20 @@
+// derangement — daily-ten 25 Dec 2026 (OS track).
+// Derangements: !0=1, !1=0, !n=(n-1)*(!(n-1)+!(n-2))
+// (1, 0, 1, 2, 9, 44, 265, 1854, 14833, ...).
+// 0 -> 1; 5 -> 44; 7 -> 1854; 8 -> 14833.
+fn derangement(n: int) -> int {
+    if n == 0 {
+        return 1;
+    }
+    if n == 1 {
+        return 0;
+    }
+    return (n - 1) * (derangement(n - 1) + derangement(n - 2));
+}
+
+fn main() {
+    println(derangement(0));
+    println(derangement(5));
+    println(derangement(7));
+    println(derangement(8));
+}
