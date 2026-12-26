@@ -14,10 +14,8 @@ A language can only prove itself by what it can build. Qasida was designed for s
 
 ## What lives here
 
-Two things:
 
 - **`examples/os/kernel_*.fg` — freestanding kernels for the big32 CPU.** Processes, a preemptive timer scheduler, allocators, a filesystem, a shell REPL, ANSI GUI windows, UART/timer drivers, and a loopback network stack. [`kernel_unified.fg`](examples/os/kernel_unified.fg) (866 lines) combines all Phase F subsystems in one kernel on one memory map, with the idle task integrated (13 Nov 2026). The desktop apps are separate kernels: the interactive desktop ([`kernel_mac_interactive.fg`](examples/os/kernel_mac_interactive.fg)), the Finder app ([`kernel_finder.fg`](examples/os/kernel_finder.fg)), and the Terminal app ([`kernel_term.fg`](examples/os/kernel_term.fg)).
-- **`examples/os/jalos.fg` — JalOS, the simulated teaching OS** (1,408 lines, ~30 shell commands, VFS, users, cron, package manager). It runs on top of a host OS; its ideas feed the kernel, its code does not become kernel code. See `examples/os/README.md`.
 
 Each test asserts an exact UART transcript: the OS proves itself by what it prints.
 
@@ -33,9 +31,7 @@ flowchart TD
     SCHED["Processes + preemptive scheduler + idle task"]
     NET["Networking — loopback, SLIP over UART"]
     APPS["Apps — Finder, Terminal, shell REPL, ANSI GUI, 390 native apps"]
-    JALOS["JalOS — simulated teaching OS (jalos.fg)"]
     CPU --> HAL --> DRV --> ALLOC --> FS --> SCHED --> NET --> APPS
-    JALOS -. "ideas feed the kernel;\ncode does not become kernel code" .-> SCHED
 ```
 
 Layers, bottom to top: big32 CPU (Python model + Verilog SOC2) → HAL (trap handler, CSRs, `ecall`, raw memory) → drivers (UART + timer, MMIO, interrupts) → allocators (bump, free-list, lifetime v2) → filesystem (VFS in RAM, FS v1, FS v2 + delete) → processes and preemptive scheduler → networking (loopback, SLIP over UART) → apps (Finder, Terminal, shell REPL, ANSI GUI windows).
@@ -48,16 +44,15 @@ Counted from this tree, 26 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 516 `.fg` files — 28,648 lines |
+| Qasida sources | 515 `.fg` files — 27,240 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
 | App sources | 390 `app_*.fg` — 9,152 lines |
-| JalOS (simulated prototype) | `jalos.fg` — 1,408 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
 | Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 35 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–26 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 28,648 lines); the 390 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 27,240 lines); the 390 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -209,14 +204,6 @@ qasida build --target big32 --freestanding examples/os/kernel_unified.fg -o out/
 # -> out/kernel_unified.hex, run on the model with tools/model.py
 ```
 
-Run the simulated teaching OS on the host (no big32 needed):
-
-```sh
-qasida run examples/os/jalos.fg            # built-in demo tour
-qasida run examples/os/jalos.fg script.txt  # run a script file
-qasida run examples/os/jalos.fg ps          # a single command
-```
-
 The tests resolve the compiler as:
 
 1. `qasida` on `PATH` (the `pip install qasida` case above), else
@@ -239,7 +226,7 @@ No RED-MOON- paths are hard-coded anywhere in this repo.
 ## Layout
 
 ```text
-examples/os/     496 .fg kernel/app sources + JalOS README
+examples/os/     515 .fg kernel/app sources
 tests/           127 test_kernel_*.py + 33 daily app-batch tests (resolve qasida from PATH)
 tools/           model.py (vendored big32 model), rebase_soc2.py (vendored)
 docs/            FREESTANDING.md (freestanding-mode reference)
@@ -249,7 +236,7 @@ docs/            FREESTANDING.md (freestanding-mode reference)
 
 ## Limits
 
-- **Not bootable on real hardware yet.** Kernels are verified on the Python big32 model (and, for the SOC tests, on the Verilog SOC simulation). There is no physical silicon; do not claim otherwise.
+- **big32 kernels are not bootable on real hardware yet.** They are verified on the Python big32 model (and, for the SOC tests, on the Verilog SOC simulation). Separately, a Qasida x86_64 UEFI kernel (animated mac-style desktop + working shell, small C loader only for UEFI/PS/2) was built and machine-code-verified 26 Dec 2026; it is not in this tree yet and still needs its first boot on a real laptop.
 - **No persistence.** The VFS lives in RAM.
 - **1 child slot only** in the unified kernel (slot 2; slot 1 is the idle task — a third stack would grow through kernel regions).
 - **Palette indices only** (0–9), no palette register.
