@@ -1,0 +1,25 @@
+fn eulerzigzag(n: int) -> int {
+    if n == 0 {
+        return 1;
+    }
+    let mut prev: [int] = [1];
+    let mut row: int = 1;
+    while row <= n {
+        let mut cur: [int] = [0];
+        let mut k: int = 1;
+        while k <= row {
+            push(cur, cur[k - 1] + prev[row - k]);
+            k = k + 1;
+        }
+        prev = cur;
+        row = row + 1;
+    }
+    return prev[n];
+}
+
+fn main() {
+    println(eulerzigzag(0));
+    println(eulerzigzag(3));
+    println(eulerzigzag(5));
+    println(eulerzigzag(6));
+}

@@ -1,0 +1,10 @@
+fn stellaoctangula(n: int) -> int {
+    return n * (2 * n * n - 1);
+}
+
+fn main() {
+    println(stellaoctangula(0));
+    println(stellaoctangula(2));
+    println(stellaoctangula(3));
+    println(stellaoctangula(5));
+}

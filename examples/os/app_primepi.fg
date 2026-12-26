@@ -1,0 +1,26 @@
+fn primepi(n: int) -> int {
+    let mut count: int = 0;
+    let mut k: int = 2;
+    while k <= n {
+        let mut is_prime: bool = true;
+        let mut d: int = 2;
+        while d * d <= k {
+            if k % d == 0 {
+                is_prime = false;
+            }
+            d = d + 1;
+        }
+        if is_prime {
+            count = count + 1;
+        }
+        k = k + 1;
+    }
+    return count;
+}
+
+fn main() {
+    println(primepi(0));
+    println(primepi(10));
+    println(primepi(50));
+    println(primepi(100));
+}

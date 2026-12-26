@@ -1,0 +1,10 @@
+fn dodecahedral(n: int) -> int {
+    return n * (3 * n - 1) * (3 * n - 2) / 2;
+}
+
+fn main() {
+    println(dodecahedral(0));
+    println(dodecahedral(2));
+    println(dodecahedral(3));
+    println(dodecahedral(4));
+}

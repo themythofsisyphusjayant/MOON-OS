@@ -1,0 +1,10 @@
+fn truncatedoctahedral(n: int) -> int {
+    return 16 * n * n * n - 33 * n * n + 24 * n - 6;
+}
+
+fn main() {
+    println(truncatedoctahedral(1));
+    println(truncatedoctahedral(2));
+    println(truncatedoctahedral(3));
+    println(truncatedoctahedral(4));
+}

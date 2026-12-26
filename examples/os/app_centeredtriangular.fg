@@ -1,0 +1,10 @@
+fn centeredtriangular(n: int) -> int {
+    return 3 * n * (n - 1) / 2 + 1;
+}
+
+fn main() {
+    println(centeredtriangular(1));
+    println(centeredtriangular(2));
+    println(centeredtriangular(3));
+    println(centeredtriangular(5));
+}

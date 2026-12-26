@@ -1,0 +1,10 @@
+fn cuboctahedral(n: int) -> int {
+    return (10 * n * n * n - 15 * n * n + 11 * n - 3) / 3;
+}
+
+fn main() {
+    println(cuboctahedral(1));
+    println(cuboctahedral(2));
+    println(cuboctahedral(3));
+    println(cuboctahedral(4));
+}

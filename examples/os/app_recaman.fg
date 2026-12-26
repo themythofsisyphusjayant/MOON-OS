@@ -1,0 +1,29 @@
+fn recaman(n: int) -> int {
+    let mut seen: [int] = [0];
+    let mut a: int = 0;
+    let mut i: int = 1;
+    while i <= n {
+        let cand: int = a - i;
+        let mut found: bool = false;
+        for v in seen {
+            if v == cand {
+                found = true;
+            }
+        }
+        if cand > 0 && !found {
+            a = cand;
+        } else {
+            a = a + i;
+        }
+        push(seen, a);
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() {
+    println(recaman(0));
+    println(recaman(5));
+    println(recaman(7));
+    println(recaman(9));
+}

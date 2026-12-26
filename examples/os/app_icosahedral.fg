@@ -1,0 +1,10 @@
+fn icosahedral(n: int) -> int {
+    return n * (5 * n * n - 5 * n + 2) / 2;
+}
+
+fn main() {
+    println(icosahedral(0));
+    println(icosahedral(2));
+    println(icosahedral(3));
+    println(icosahedral(4));
+}

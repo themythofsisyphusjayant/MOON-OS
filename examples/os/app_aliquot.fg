@@ -1,0 +1,18 @@
+fn aliquot(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d < n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(aliquot(1));
+    println(aliquot(6));
+    println(aliquot(12));
+    println(aliquot(28));
+}
