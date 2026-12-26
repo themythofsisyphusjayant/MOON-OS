@@ -124,6 +124,12 @@ def main():
     p2_fg = os.path.join(HERE, "apps_pack2.fg")
     p2_c = os.path.join(OUT, "apps_pack2.c")
     p2_obj = os.path.join(OUT, "apps_pack2.obj")
+    p3_fg = os.path.join(HERE, "apps_pack3.fg")
+    p3_c = os.path.join(OUT, "apps_pack3.c")
+    p3_obj = os.path.join(OUT, "apps_pack3.obj")
+    p4_fg = os.path.join(HERE, "apps_pack4.fg")
+    p4_c = os.path.join(OUT, "apps_pack4.c")
+    p4_obj = os.path.join(OUT, "apps_pack4.obj")
     l_c = os.path.join(HERE, "loader.c")
     l_obj = os.path.join(OUT, "loader.obj")
     efi = os.path.join(OUT, "BOOTX64.EFI")
@@ -135,6 +141,8 @@ def main():
     compile_qasida_freestanding(ed_fg, ed_c, rename_entry="ed")
     compile_qasida_freestanding(ax_fg, ax_c, rename_entry="ax")
     compile_qasida_freestanding(p2_fg, p2_c, rename_entry="p2")
+    compile_qasida_freestanding(p3_fg, p3_c, rename_entry="p3")
+    compile_qasida_freestanding(p4_fg, p4_c, rename_entry="p4")
 
     cflags = [
         "clang",
@@ -156,6 +164,8 @@ def main():
     subprocess.run(cflags + ["-c", ed_c, "-o", ed_obj], check=True)
     subprocess.run(cflags + ["-c", ax_c, "-o", ax_obj], check=True)
     subprocess.run(cflags + ["-c", p2_c, "-o", p2_obj], check=True)
+    subprocess.run(cflags + ["-c", p3_c, "-o", p3_obj], check=True)
+    subprocess.run(cflags + ["-c", p4_c, "-o", p4_obj], check=True)
     subprocess.run(cflags + ["-c", l_c, "-o", l_obj], check=True)
 
     subprocess.run([
@@ -171,6 +181,8 @@ def main():
         ed_obj,
         ax_obj,
         p2_obj,
+        p3_obj,
+        p4_obj,
     ], check=True)
 
     verify_pe32_plus(efi)

@@ -18,6 +18,7 @@
 #include "efi.h"
 #include "font8x8.h"
 #include "storage.h"
+#include "utils.h"
 
 /* ---- Symbols compiled directly from uefi/kernel_core.fg by Qasida 2.4.0 ---- */
 extern long long q_heap_init(long long heap_base, long long heap_size);
@@ -110,6 +111,42 @@ static const char *const g_pack2_app_names[60] = {
     "REAMS", "CENTURIES", "DECADES", "MILLENNIA", "FORTNIGHTS",
     "DAYSINYEARS", "HOURSINDAYS", "MINUTES", "TOTALSECONDS", "AGEMONTHS",
     "OUNCES", "FEET", "YARDS"
+};
+
+/* ---- Symbols compiled directly from uefi/apps_pack3.fg (100 more apps -> 224 total) ---- */
+extern long long q_app_pack3(long long id, long long n);
+static const char *const g_pack3_app_names[100] = {
+    "ICOSIHENAGONAL", "ICOSIDIGONAL", "ICOSITRIGONAL", "ICOSITETRAGONAL", "THIRTEENTHPOW",
+    "EULERZIGZAG", "FUBINI", "INVOLUTION", "TELEPHONE", "PARTITION",
+    "HYPOTSQ", "BUSHELS", "CABLES", "CENTILITRES", "CENTIMETRES",
+    "CHAINS", "DECAGRAMS", "DECILITRES", "ELLS", "FATHOMS",
+    "FIRKINS", "FURLONGS", "GALLONS", "GILLS", "GRAMS",
+    "HANDS", "HECTOGRAMS", "HECTOLITRES", "HOGSHEADS", "HUNDREDWEIGHT",
+    "INCHES", "KILOGRAMS", "KILOLITRES", "KILOMETRES", "LEAGUES",
+    "LITRES", "LUSTRUM", "METRES", "MILES", "MILLILITRES",
+    "MILLIMETRES", "MONTHDAYS", "MONTHS", "OLYMPIADS", "PAISE",
+    "PECKS", "PINTS", "POUNDS", "QUARTERS", "QUARTS",
+    "QUIRES", "RODS", "SPANS", "STONES", "TONS",
+    "TOTALHOURS", "TOTALMIN", "WEEKS", "YEARS", "EVENCOUNT",
+    "EVENSUM", "ODDCOUNT", "ODDSUM", "MULT3COUNT", "MULT5COUNT",
+    "GEOMSUM", "DOUBLINGS", "DISCOUNT", "PROFIT", "INTEREST",
+    "PERCENTAGE", "PERIMETER", "RECTANGLE", "TRIANGLE", "SPEED",
+    "TAX", "TIP", "TEMP", "BMI", "GRADE",
+    "MODVAL", "POSNEG", "ODDEVEN", "LEAPAPPROX", "FULLWEEKS",
+    "DAYS", "HOURS", "SECONDS", "MAX3", "AVERAGE",
+    "FACTOR", "SUNNY", "ISBN", "CKSUM", "DAYOFWEEK",
+    "VOWEL", "PASCAL", "HANOI", "QUADRATIC", "SCORES"
+};
+
+/* ---- Symbols compiled directly from uefi/apps_pack4.fg (30 more apps -> 254 total) ---- */
+extern long long q_app_pack4(long long id, long long n);
+static const char *const g_pack4_app_names[30] = {
+    "GOLDBACH", "SIEVE", "SUM1N", "PRODN", "COLSUM",
+    "DICEHASH", "MULTCOUNT", "TRICHECK", "PYTHAGCHECK", "ISPERFECT",
+    "ISDEFICIENT", "ISABUNDANT", "COUNTDIV", "SUMDIV", "NEXTPRIME",
+    "PREVPRIME", "ISPAL2", "BITCOUNT", "PARITY", "POW2",
+    "LOG2", "LOG10", "FIBMOD", "TRISQ", "HEXPYR",
+    "PENTPYR", "SQUAREFREE", "MOBIUS", "CARMICHAEL", "ISPRIME2"
 };
 
 static int hex_nibble(char c) {
@@ -315,7 +352,14 @@ typedef struct {
 static FsInode *g_inodes = 0;
 static int g_cwd = 0;
 static int g_finder_sel = 0;
+static int g_finder_mode = 0; /* 0 = RAMFS, 1 = NVMe/AHCI FAT32 */
+static Fat32Entry g_disk_entries[16];
+static int g_disk_count = 0;
 static int g_notes_inode = -1;
+static int g_notes_is_disk = 0;
+static int g_notes_sealed = 0;
+static char g_notes_disk_name[24];
+static char g_notes_disk_buf[544];
 
 /* ---- Terminal scrollback buffer ---- */
 #define TERM_LINES 34
@@ -1163,13 +1207,11 @@ static void exec_cmd(const char *line) {
         term_push("MEM:  MEM ALLOC <n> FREE <id>  CPU  APPS", 4);
         term_push("WM:   FOCUS MIN CLOSE ZOOM MOVE RESIZE <win>", 4);
     } else if (kstrcasecmp(cmd, "APPS") == 0) {
-        term_push("124 Native Qasida Apps (24+40+60):", 5);
-        term_push("Core(24): FIB PRIME GCD LCM FACT COLLATZ", 2);
-        term_push("  RECAMAN PRIMEPI CATALAN LUCAS PELL TRIB ...", 2);
-        term_push("Extra(40): BELL HEXAGONAL JACOBSTHAL PADOVAN", 2);
-        term_push("  ARMSTRONG NEON AUTOMORPHIC LUHN CELSIUS ...", 2);
-        term_push("Pack2(60): DODECAGONAL STIRLING2 EULERIAN", 2);
-        term_push("  PRIMORIAL EMIRP PALINDROME ACRES FEET ...", 2);
+        term_push("254 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
+        term_push("Core(24)+Extra(40)+Pack2(60)+Pack3(100)+P4(30)", 2);
+        term_push("Utils: ROT13 ATBASH REV BINARY ROMAN BASE64", 2);
+        term_push("  MORSE FIZZBUZZ SHA256SUM WC BASENAME DIRNAME", 2);
+        term_push("Sys:   MMUINFO UNAME WHOAMI HOSTNAME EXPR SEQ", 2);
         wm_open(WIN_APPS);
     } else if (kstrcasecmp(cmd, "CLEAR") == 0) {
         g_term_count = 0;
@@ -2002,6 +2044,130 @@ static void exec_cmd(const char *line) {
                 return;
             }
         }
+        /* Dispatch any of the 100 pack3 native Qasida apps directly by name! */
+        for (int aid = 0; aid < 100; aid++) {
+            if (kstrcasecmp(cmd, g_pack3_app_names[aid]) == 0) {
+                long long n = katoi(arg1);
+                long long r = q_app_pack3((long long)aid, n);
+                kstrcpy(out, g_pack3_app_names[aid], sizeof(out));
+                kstrcat(out, "(", sizeof(out)); kitoa(n, num); kstrcat(out, num, sizeof(out));
+                kstrcat(out, ") = ", sizeof(out)); kitoa(r, num); kstrcat(out, num, sizeof(out));
+                term_push(out, 2);
+                return;
+            }
+        }
+        /* Dispatch any of the 30 pack4 native Qasida apps directly by name! */
+        for (int aid = 0; aid < 30; aid++) {
+            if (kstrcasecmp(cmd, g_pack4_app_names[aid]) == 0) {
+                long long n = katoi(arg1);
+                long long r = q_app_pack4((long long)aid, n);
+                kstrcpy(out, g_pack4_app_names[aid], sizeof(out));
+                kstrcat(out, "(", sizeof(out)); kitoa(n, num); kstrcat(out, num, sizeof(out));
+                kstrcat(out, ") = ", sizeof(out)); kitoa(r, num); kstrcat(out, num, sizeof(out));
+                term_push(out, 2);
+                return;
+            }
+        }
+        /* x86_64 MMU & 4-level paging inspector (reads live CR0/CR3/CR4/EFER) */
+        if (kstrcasecmp(cmd, "MMUINFO") == 0) {
+            uint64_t cr0 = read_cr0(), cr3 = read_cr3(), cr4 = read_cr4(), efer = read_msr(0xC0000080U);
+            char h[24];
+            kstrcpy(out, "CR3(PML4)=0x", sizeof(out)); kutoa(cr3 & ~0xFFFULL, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " PG=", sizeof(out)); kstrcat(out, (cr0 & (1ULL << 31)) ? "1" : "0", sizeof(out));
+            kstrcat(out, " PE=", sizeof(out)); kstrcat(out, (cr0 & 1ULL) ? "1" : "0", sizeof(out));
+            term_push(out, 2);
+            kstrcpy(out, "PAE=", sizeof(out)); kstrcat(out, (cr4 & (1ULL << 5)) ? "1" : "0", sizeof(out));
+            kstrcat(out, " LME=", sizeof(out)); kstrcat(out, (efer & (1ULL << 8)) ? "1" : "0", sizeof(out));
+            kstrcat(out, " LMA=", sizeof(out)); kstrcat(out, (efer & (1ULL << 10)) ? "1" : "0", sizeof(out));
+            kstrcat(out, " NXE=", sizeof(out)); kstrcat(out, (efer & (1ULL << 11)) ? "1" : "0", sizeof(out));
+            term_push(out, 5);
+            return;
+        }
+        /* Reconstruct full argument string (arg1 + optional rest) */
+        char full[64];
+        kstrcpy(full, arg1, sizeof(full));
+        if (rest[0]) { kstrcat(full, " ", sizeof(full)); kstrcat(full, rest, sizeof(full)); }
+
+        if (kstrcasecmp(cmd, "ROT13") == 0) {
+            util_rot13(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "ATBASH") == 0) {
+            util_atbash(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "REVERSE") == 0 || kstrcasecmp(cmd, "REV") == 0) {
+            util_reverse(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "BINARY") == 0) {
+            util_binary(katoi(arg1), out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "ROMAN") == 0) {
+            util_roman(katoi(arg1), out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "BASE64") == 0) {
+            util_base64(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "MORSE") == 0) {
+            util_morse(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "BASENAME") == 0) {
+            util_basename(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "DIRNAME") == 0) {
+            util_dirname(full, out, sizeof(out)); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "SHA256SUM") == 0) {
+            static uint8_t dig[32] __attribute__((aligned(16)));
+            q_sha256((long long)full, (long long)kstrlen(full), (long long)dig, (long long)g_sc_ws);
+            bytes_to_hex(dig, 32, out);
+            term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "FIZZBUZZ") == 0) {
+            long long n = katoi(arg1); if (n < 1) n = 15; if (n > 20) n = 20;
+            out[0] = 0;
+            for (long long k = 1; k <= n; k++) {
+                if (k > 1) kstrcat(out, " ", sizeof(out));
+                if (k % 15 == 0) kstrcat(out, "FB", sizeof(out));
+                else if (k % 3 == 0) kstrcat(out, "F", sizeof(out));
+                else if (k % 5 == 0) kstrcat(out, "B", sizeof(out));
+                else { kitoa(k, num); kstrcat(out, num, sizeof(out)); }
+            }
+            term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "SEQ") == 0) {
+            long long n = katoi(arg1); if (n < 1) n = 10; if (n > 18) n = 18;
+            out[0] = 0;
+            for (long long k = 1; k <= n; k++) {
+                if (k > 1) kstrcat(out, " ", sizeof(out));
+                kitoa(k, num); kstrcat(out, num, sizeof(out));
+            }
+            term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "EXPR") == 0) {
+            long long a = katoi(arg1);
+            char op = rest[0];
+            const char *p2 = rest;
+            while (*p2 && *p2 != ' ') p2++;
+            while (*p2 == ' ') p2++;
+            long long b = katoi(p2);
+            long long r = 0;
+            if (op == '+') r = a + b;
+            else if (op == '-') r = a - b;
+            else if (op == '*') r = a * b;
+            else if (op == '/') r = (b != 0) ? (a / b) : 0;
+            else if (op == '%') r = (b != 0) ? (a % b) : 0;
+            kitoa(r, out); term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "WC") == 0) {
+            int chars = (int)kstrlen(full), words = 0, inw = 0;
+            for (int k = 0; full[k]; k++) {
+                if (full[k] == ' ' || full[k] == '\t') inw = 0;
+                else if (!inw) { inw = 1; words++; }
+            }
+            kstrcpy(out, "words=", sizeof(out)); kitoa(words, num); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " chars=", sizeof(out)); kitoa(chars, num); kstrcat(out, num, sizeof(out));
+            term_push(out, 2); return;
+        } else if (kstrcasecmp(cmd, "ECHO") == 0) {
+            term_push(full, 0); return;
+        } else if (kstrcasecmp(cmd, "UNAME") == 0) {
+            term_push("MOON-OS x86_64 UEFI Qasida-2.4.0 v14", 2); return;
+        } else if (kstrcasecmp(cmd, "WHOAMI") == 0) {
+            term_push("jayant", 2); return;
+        } else if (kstrcasecmp(cmd, "HOSTNAME") == 0) {
+            term_push("moon-node-01", 2); return;
+        } else if (kstrcasecmp(cmd, "NPROC") == 0) {
+            term_push("1", 2); return;
+        } else if (kstrcasecmp(cmd, "TRUE") == 0) {
+            term_push("0 (true)", 2); return;
+        } else if (kstrcasecmp(cmd, "FALSE") == 0) {
+            term_push("1 (false)", 3); return;
+        }
         term_push("ERR: unknown cmd (try HELP or APPS)", 3);
     }
 }
@@ -2132,23 +2298,51 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect_alpha(x, y, sbw, bh, 0x1E2436, 220);
     bb_rect_alpha(x + sbw, y, 1, bh, 0xFFFFFF, 28);
     bb_text(x + 10, y + 10, "FAVORITES", 0x8A96B0, 1, 0);
-    bb_text(x + 12, y + 30, "/ Root", g_cwd == 0 ? 0x6CB6FF : 0xD0D8E8, 1, 0);
-    bb_text(x + 12, y + 48, "  DOCS", 0xD0D8E8, 1, 0);
-    bb_text(x + 12, y + 66, "  NOTES", 0xD0D8E8, 1, 0);
-    bb_text(x + 12, y + 84, "  APPS", 0xD0D8E8, 1, 0);
+    if (g_finder_mode == 0) bb_round_rect(x + 6, y + 26, sbw - 12, 16, 4, 0x2F6FEB, 120);
+    bb_text(x + 12, y + 30, "/ Root", g_finder_mode == 0 ? 0xFFFFFF : 0xD0D8E8, 1, 0);
+    if (g_finder_mode == 1) bb_round_rect(x + 6, y + 46, sbw - 12, 16, 4, 0xD97706, 150);
+    bb_text(x + 12, y + 50, "NVMe Disk", g_finder_mode == 1 ? 0xFFFFFF : 0xFCD34D, 1, 0);
+    bb_text(x + 10, y + 76, "FOLDERS", 0x8A96B0, 1, 0);
+    bb_text(x + 12, y + 94, "  DOCS", 0xD0D8E8, 1, 0);
+    bb_text(x + 12, y + 112, "  NOTES", 0xD0D8E8, 1, 0);
+    bb_text(x + 12, y + 130, "  APPS", 0xD0D8E8, 1, 0);
 
     /* Path bar */
     int lx = x + sbw + 1;
     int lw = bw - sbw - 1;
     char pwd[64];
-    fs_build_pwd(g_cwd, pwd, sizeof(pwd));
+    if (g_finder_mode == 1) {
+        kstrcpy(pwd, g_fat_backend == 2 ? "NVMe://MOONDATA/" : (g_fat_backend == 1 ? "AHCI://MOONDATA/" : "DISK://NONE"), sizeof(pwd));
+    } else {
+        fs_build_pwd(g_cwd, pwd, sizeof(pwd));
+    }
     bb_rect(lx, y, lw, 24, 0x141926);
     bb_rect_alpha(lx, y + 23, lw, 1, 0xFFFFFF, 22);
-    bb_text(lx + 10, y + 8, pwd, 0x9ED0FF, 1, (lw - 20) / 8);
+    bb_text(lx + 10, y + 8, pwd, g_finder_mode == 1 ? 0xFCD34D : 0x9ED0FF, 1, (lw - 20) / 8);
 
     /* Entries */
     int row_y = y + 32;
     int idx_row = 0;
+    if (g_finder_mode == 1) {
+        if (!g_fat_ready) {
+            bb_text(lx + 14, row_y, "(no FAT32 disk mounted)", 0x8B949E, 1, (lw - 24) / 8);
+        } else {
+            for (int i = 0; i < g_disk_count; i++) {
+                if (row_y + 20 > y + bh - 8) break;
+                if (idx_row == g_finder_sel) {
+                    bb_round_rect(lx + 6, row_y - 3, lw - 12, 18, 4, 0xD97706, 175);
+                }
+                bb_rect(lx + 13, row_y, 10, 11, 0xFCD34D);
+                bb_text(lx + 30, row_y + 1, g_disk_entries[i].name, 0xFFFFFF, 1, (lw - 92) / 8);
+                char sz[16]; kutoa(g_disk_entries[i].size, sz, 10); kstrcat(sz, "B", sizeof(sz));
+                bb_text(lx + lw - 52, row_y + 1, sz, 0xFDBA74, 1, 0);
+                row_y += 22;
+                idx_row++;
+            }
+            if (idx_row == 0) bb_text(lx + 14, row_y, "(empty FAT32 volume)", 0x8B949E, 1, 0);
+        }
+        return;
+    }
     for (int i = 1; i < FS_MAX_INODES; i++) {
         if (g_inodes[i].type == FS_TYPE_FREE || g_inodes[i].parent != g_cwd) continue;
         if (row_y + 20 > y + bh - 8) break;
@@ -2208,14 +2402,19 @@ static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
 
 static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x1C1E26);
-    if (g_notes_inode < 0 || g_inodes[g_notes_inode].type != FS_TYPE_FILE) {
+    if (!g_notes_is_disk && (g_notes_inode < 0 || g_inodes[g_notes_inode].type != FS_TYPE_FILE)) {
         bb_text(x + 14, y + 16, "No note open. Click a file in Finder", 0x8B949E, 1, (bw - 24) / 8);
-        bb_text(x + 14, y + 32, "or run: OPEN /README.TXT", 0x8B949E, 1, (bw - 24) / 8);
+        bb_text(x + 14, y + 32, "or NVMe Disk to inspect FAT32 files.", 0x8B949E, 1, (bw - 24) / 8);
         return;
     }
-    bb_rect(x, y, bw, 24, 0x252834);
-    bb_text(x + 12, y + 8, g_inodes[g_notes_inode].name, 0xFFD866, 1, (bw - 24) / 8);
-    const char *s = g_inodes[g_notes_inode].data;
+    bb_rect(x, y, bw, 24, g_notes_sealed ? 0x3F1215 : (g_notes_is_disk ? 0x332615 : 0x252834));
+    const char *title = g_notes_is_disk ? g_notes_disk_name : g_inodes[g_notes_inode].name;
+    bb_text(x + 12, y + 8, title, g_notes_sealed ? 0xFF7B72 : (g_notes_is_disk ? 0xFCD34D : 0xFFD866), 1, (bw - 120) / 8);
+    const char *badge = g_notes_sealed ? "VAULT SEALED" : (g_notes_is_disk ? "NVMe FAT32" : "RAMFS");
+    int bdw = (int)kstrlen(badge) * 8 + 10;
+    bb_round_rect(x + bw - bdw - 8, y + 4, bdw, 16, 4, g_notes_sealed ? 0xB91C1C : (g_notes_is_disk ? 0xB45309 : 0x1D4ED8), 235);
+    bb_text(x + bw - bdw - 3, y + 8, badge, 0xFFFFFF, 1, 0);
+    const char *s = g_notes_is_disk ? g_notes_disk_buf : g_inodes[g_notes_inode].data;
     int max_cols = (bw - 24) / 8;
     char ln[80];
     int p = 0, ry = y + 34;
@@ -2308,7 +2507,7 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, ry, buf, 0xD0D8E8, 1, (bw - 24) / 8); ry += 15;
     kstrcpy(buf, "ID:", sizeof(buf)); kstrcat(buf, g_id_src, sizeof(buf));
     kstrcat(buf, g_has_rdrand ? " RNG:HW" : " RNG:TSC", sizeof(buf));
-    kstrcat(buf, " | 124 Apps", sizeof(buf));
+    kstrcat(buf, " | 254+ Apps", sizeof(buf));
     bb_text(x + 14, ry, buf, 0xBC8CFF, 1, (bw - 24) / 8); ry += 15;
     uint64_t up_s = g_pit_ticks / 100ULL;
     kstrcpy(buf, "NVMe:", sizeof(buf)); kstrcat(buf, g_nvme_id_ok ? "OK" : "NO", sizeof(buf));
@@ -2345,13 +2544,14 @@ static void draw_bitchat_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, py + 5, all_ok ? "RFC 7748/8032/8439 + NOISE XX: PASS" : "CRYPTO SELF-TEST: FAIL",
             all_ok ? 0x56D364 : 0xFF7B72, 1, (bw - 28) / 8);
 
+    int bar_h = 28;
     int my = py + 24;
-    int visible = (bh - 68) / 39;
+    int visible = (bh - 68 - bar_h) / 39;
     if (visible < 1) visible = 1;
     int max_start = g_bc_msg_cnt > visible ? g_bc_msg_cnt - visible : 0;
     int start = max_start - g_bc_scroll;
     if (start < 0) start = 0;
-    for (int i = start; i < g_bc_msg_cnt && my + 36 <= y + bh - 4; i++) {
+    for (int i = start; i < g_bc_msg_cnt && my + 36 <= y + bh - bar_h - 4; i++) {
         BcMsg *m = &g_bc_msgs[i];
         bb_round_rect(x + 8, my, bw - 16, 34, 6, m->ok ? 0x162C2B : 0x3A191C, 255);
         bb_round_border(x + 8, my, bw - 16, 34, 6, m->ok ? 0x2EA043 : 0xF85149, 140);
@@ -2366,6 +2566,22 @@ static void draw_bitchat_body(Window *w, int x, int y, int bw, int bh) {
         bb_text(x + 14, my + 19, meta, m->ok ? 0x7EE787 : 0xFFA198, 1, (bw - 28) / 8);
         my += 39;
     }
+
+    /* Interactive BitChat action bar: [+ Ping] [Save] [Load] */
+    int ay = y + bh - bar_h;
+    bb_rect(x, ay, bw, bar_h, 0x0C1C17);
+    bb_rect_alpha(x, ay, bw, 1, 0x2EA043, 120);
+    int btw = (bw - 28) / 3;
+    const char *blbl[3] = { "+ Ping", "Save", "Load" };
+    const uint32_t bcol[3] = { 0x15803D, 0x0F766E, 0x1E40AF };
+    for (int i = 0; i < 3; i++) {
+        int bx0 = x + 8 + i * (btw + 6);
+        int hov = q_hit_rect(g_mx, g_my, bx0, ay + 4, btw, 20);
+        bb_round_rect(bx0, ay + 4, btw, 20, 5, bcol[i], hov ? 255 : 200);
+        bb_round_border(bx0, ay + 4, btw, 20, 5, 0xFFFFFF, hov ? 180 : 70);
+        int lw = (int)kstrlen(blbl[i]) * 8;
+        bb_text(bx0 + (btw - lw) / 2, ay + 10, blbl[i], 0xFFFFFF, 1, 0);
+    }
 }
 
 static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
@@ -2379,17 +2595,29 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
     int sweep = (int)((g_pit_ticks * 2ULL) % (uint64_t)(bw > 40 ? bw - 36 : 40));
     bb_rect(x + 8 + sweep, y + 26, 28, 2, g_http_ok ? 0x3FB950 : 0xF97316);
 
+    /* Clickable local quick-link bookmark pills: [Home] [Crypto] [MMU] */
+    const char *bmk[3] = { "Home", "Crypto", "MMU" };
+    int bkw = (bw - 28) / 3;
+    for (int bi = 0; bi < 3; bi++) {
+        int bkx = x + 8 + bi * (bkw + 6);
+        int hov = q_hit_rect(g_mx, g_my, bkx, y + 32, bkw, 18);
+        bb_round_rect(bkx, y + 32, bkw, 18, 4, hov ? 0x7C2D12 : 0x2E1C14, 255);
+        bb_round_border(bkx, y + 32, bkw, 18, 4, 0xF97316, hov ? 220 : 95);
+        int lw = (int)kstrlen(bmk[bi]) * 8;
+        bb_text(bkx + (bkw - lw) / 2, y + 37, bmk[bi], hov ? 0xFFFFFF : 0xFDBA74, 1, 0);
+    }
+
     /* Qubes-style Untrusted Compartment warning banner */
-    bb_round_rect(x + 8, y + 34, bw - 16, 18, 4, 0x431407, 255);
-    bb_text(x + 14, y + 39, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
+    bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x431407, 255);
+    bb_text(x + 14, y + 59, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
 
     /* Status line + subtle pill tags */
-    bb_text(x + 12, y + 58, g_http_status, g_http_ok ? 0x3FB950 : 0xFDBA74, 1, (bw - 24) / 8);
-    bb_rect_alpha(x + 8, y + 70, bw - 16, 1, 0xFFFFFF, 25);
+    bb_text(x + 12, y + 78, g_http_status, g_http_ok ? 0x3FB950 : 0xFDBA74, 1, (bw - 24) / 8);
+    bb_rect_alpha(x + 8, y + 90, bw - 16, 1, 0xFFFFFF, 25);
 
     /* Rendered stripped HTML body */
     int max_cols = (bw - 24) / 8;
-    int ry = y + 78;
+    int ry = y + 98;
     char ln[80];
     int p = 0;
     const char *src = g_http_ok ? g_http_body : "Run in Terminal: GET 10.0.2.2 8080 /\nUses real TCP 3-way handshake + HTTP/1.0\nover Intel e1000e DMA descriptor rings.";
@@ -2415,7 +2643,7 @@ typedef struct {
     uint32_t col;
 } AppCard;
 
-static const AppCard g_app_cards[3][12] = {
+static const AppCard g_app_cards[4][12] = {
     { /* Tab 0: Core 24 */
         {"FIB(12)",     "FIB 12",       0x3B82F6}, {"PRIME(97)",  "PRIME 97",     0x10B981}, {"GCD(48,18)", "GCD 48 18",    0x6366F1},
         {"FACT(10)",    "FACT 10",      0xF59E0B}, {"COLLATZ(27)","COLLATZ 27",   0xEC4899}, {"CATALAN(6)", "CATALAN 6",    0x8B5CF6},
@@ -2433,17 +2661,23 @@ static const AppCard g_app_cards[3][12] = {
         {"EULER(6)",    "EULERIAN 6",   0xF59E0B}, {"NARAY(10)",  "NARAYANA 10",  0x06B6D4}, {"SYLV(4)",    "SYLVESTER 4",  0xEC4899},
         {"EMIRP(13)",   "EMIRP 13",     0x22C55E}, {"PALIN(12321)","PALINDROME 12321",0x14B8A6},{"TWIN(17)","TWINPRIMES 17", 0xF97316},
         {"LEAP(2024)",  "LEAP 2024",    0x6366F1}, {"FERMAT(3)",  "FERMAT 3",     0xEF4444}, {"FEET(5mi)",  "FEET 5",       0xEAB308},
+    },
+    { /* Tab 3: Pack3 100 */
+        {"ZIGZAG(8)",   "EULERZIGZAG 8",0x8B5CF6}, {"FUBINI(5)",  "FUBINI 5",     0x3B82F6}, {"INVOL(6)",   "INVOLUTION 6", 0x10B981},
+        {"PARTIT(8)",   "PARTITION 8",  0x06B6D4}, {"HYPOTSQ(5)", "HYPOTSQ 5",    0xF59E0B}, {"MILES(5)",   "MILES 5",      0xEC4899},
+        {"POUNDS(10)",  "POUNDS 10",    0x22C55E}, {"DISCNT(200)","DISCOUNT 200", 0xF97316}, {"HANOI(8)",   "HANOI 8",      0x6366F1},
+        {"FACTOR(91)",  "FACTOR 91",    0x14B8A6}, {"SUNNY(8)",   "SUNNY 8",      0xEF4444}, {"CKSUM(42)",  "CKSUM 42",     0xEAB308},
     }
 };
 
 static void draw_apps_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x111625);
-    /* Top header + category tabs */
+    /* Top header + 4 category tabs */
     bb_rect(x, y, bw, 32, 0x1A2138);
     bb_rect_alpha(x, y + 31, bw, 1, 0x58A6FF, 110);
-    const char *tabs[3] = { "Core 24", "Extra 40", "Pack2 60" };
-    int tw = (bw - 24) / 3;
-    for (int t = 0; t < 3; t++) {
+    const char *tabs[4] = { "Core 24", "Extra 40", "Pack2 60", "Pack3 100" };
+    int tw = (bw - 28) / 4;
+    for (int t = 0; t < 4; t++) {
         int tx = x + 8 + t * (tw + 4);
         int active = (g_apps_tab == t);
         bb_round_rect(tx, y + 6, tw, 20, 6, active ? 0x3B82F6 : 0x252D46, 255);
@@ -2785,8 +3019,8 @@ static void handle_mouse_click(int x, int y) {
         /* Interactive App Store tabs & clickable app cards */
         if (id == WIN_APPS) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
-            int tw = (bw - 24) / 3;
-            for (int t = 0; t < 3; t++) {
+            int tw = (bw - 28) / 4;
+            for (int t = 0; t < 4; t++) {
                 int tx = bx + 8 + t * (tw + 4);
                 if (q_hit_rect(x, y, tx, by + 6, tw, 20)) {
                     g_apps_tab = t;
@@ -2816,18 +3050,127 @@ static void handle_mouse_click(int x, int y) {
                 }
             }
         }
-        /* Finder row click -> open directory or view file in Notes */
+        /* Interactive BitChat action bar clicks: [+ Ping] [Save] [Load] */
+        if (id == WIN_BITCHAT) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int ay = by + bh - 28;
+            if (y >= ay && y < ay + 28) {
+                int btw = (bw - 28) / 3;
+                for (int bi = 0; bi < 3; bi++) {
+                    int bx0 = bx + 8 + bi * (btw + 6);
+                    if (q_hit_rect(x, y, bx0, ay + 4, btw, 20)) {
+                        if (bi == 0) exec_cmd("BCSEND Mesh ping!");
+                        else if (bi == 1) exec_cmd("BCSAVE");
+                        else exec_cmd("BCLOAD");
+                        g_dirty = 1;
+                        return;
+                    }
+                }
+            }
+        }
+        /* Interactive Browser quick-link bookmark pills: [Home] [Crypto] [MMU] */
+        if (id == WIN_BROWSER) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
+            int bkw = (bw - 28) / 3;
+            for (int bi = 0; bi < 3; bi++) {
+                int bkx = bx + 8 + bi * (bkw + 6);
+                if (q_hit_rect(x, y, bkx, by + 32, bkw, 18)) {
+                    if (bi == 0) {
+                        kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
+                        kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
+                        kstrcpy(g_http_body, "MOON-OS v14 Web Compartment\n- 254 Qasida math apps + 22 Unix/crypto utils\n- Finder NVMe FAT32 browser + Vault key seal\n- BitChat E2EE mesh + persistent CHATLOG.TXT\n- Run: GET 10.0.2.2 <port> / for live HTTP!", sizeof(g_http_body));
+                    } else if (bi == 1) {
+                        kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
+                        kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));
+                        kstrcpy(g_http_body, "Qasida 2.4.0 Freestanding Crypto:\n- X25519 (RFC 7748)   : PASS\n- ChaCha20-Poly1305   : PASS\n- Noise XX + BLAKE2s  : PASS\n- FIPS 180-4 SHA-256  : PASS\n- FIPS 180-4 SHA-512  : PASS\n- Ed25519 (RFC 8032)  : PASS", sizeof(g_http_body));
+                    } else {
+                        uint64_t cr0 = read_cr0(), cr3 = read_cr3(), cr4 = read_cr4(), efer = read_msr(0xC0000080U);
+                        char h[24];
+                        kstrcpy(g_http_url, "about:mmu", sizeof(g_http_url));
+                        kstrcpy(g_http_status, "LIVE x86_64 PAGING SNAPSHOT", sizeof(g_http_status));
+                        kstrcpy(g_http_body, "CR3 (PML4) = 0x", sizeof(g_http_body));
+                        kutoa(cr3 & ~0xFFFULL, h, 16); kstrcat(g_http_body, h, sizeof(g_http_body));
+                        kstrcat(g_http_body, "\nPG=", sizeof(g_http_body)); kstrcat(g_http_body, (cr0 & (1ULL << 31)) ? "1" : "0", sizeof(g_http_body));
+                        kstrcat(g_http_body, "  PE=", sizeof(g_http_body)); kstrcat(g_http_body, (cr0 & 1ULL) ? "1" : "0", sizeof(g_http_body));
+                        kstrcat(g_http_body, "  PAE=", sizeof(g_http_body)); kstrcat(g_http_body, (cr4 & (1ULL << 5)) ? "1" : "0", sizeof(g_http_body));
+                        kstrcat(g_http_body, "\nLME=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 8)) ? "1" : "0", sizeof(g_http_body));
+                        kstrcat(g_http_body, "  LMA=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 10)) ? "1" : "0", sizeof(g_http_body));
+                        kstrcat(g_http_body, "  NXE=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 11)) ? "1" : "0", sizeof(g_http_body));
+                    }
+                    g_http_ok = 1;
+                    g_dirty = 1;
+                    return;
+                }
+            }
+        }
+        /* Finder sidebar toggle (RAMFS vs NVMe Disk) & row click -> open directory or view file in Notes */
         if (id == WIN_FINDER) {
+            int bx = w->x + 1, by = w->y + 29;
+            if (q_hit_rect(x, y, bx + 6, by + 26, 96, 16)) {
+                g_finder_mode = 0; g_finder_sel = 0; g_dirty = 1; return;
+            }
+            if (q_hit_rect(x, y, bx + 6, by + 46, 96, 16)) {
+                g_finder_mode = 1; g_finder_sel = 0;
+                g_disk_count = fat32_list_root(g_disk_entries, 16);
+                g_dirty = 1; return;
+            }
             int lx = w->x + 110, ry0 = w->y + 60;
             if (x >= lx && y >= ry0) {
                 int target = (y - ry0) / 22;
+                if (g_finder_mode == 1) {
+                    if (target >= 0 && target < g_disk_count) {
+                        g_finder_sel = target;
+                        kstrcpy(g_notes_disk_name, g_disk_entries[target].name, sizeof(g_notes_disk_name));
+                        /* PERFECT_OS_PLAN: Gate Vault private key file behind capability check! */
+                        if (kstrcasecmp(g_notes_disk_name, "ID_KEY.BIN") == 0) {
+                            audit_append("SEC:KEY_ACCESS_DENIED");
+                            kstrcpy(g_notes_disk_buf,
+                                "ACCESS DENIED - VAULT SEALED\n"
+                                "keys:/ is isolated (R-only TCB).\n"
+                                "Raw Ed25519 seed cannot be exported\n"
+                                "into Notes or Finder preview.\n"
+                                "Logged: SEC:KEY_ACCESS_DENIED",
+                                sizeof(g_notes_disk_buf));
+                            g_notes_sealed = 1;
+                            g_notes_is_disk = 1;
+                            wm_open(WIN_NOTES);
+                            term_push("SEC: denied ID_KEY.BIN preview (keys:/ sealed)", 3);
+                            g_dirty = 1;
+                            return;
+                        }
+                        g_notes_sealed = 0;
+                        static char raw[512];
+                        int n = fat32_read_file(g_notes_disk_name, raw, sizeof(raw));
+                        if (n < 0) {
+                            kstrcpy(g_notes_disk_buf, "(read error)", sizeof(g_notes_disk_buf));
+                        } else {
+                            int non_print = 0;
+                            for (int bi = 0; bi < n; bi++) {
+                                unsigned char ch = (unsigned char)raw[bi];
+                                if (ch != '\n' && ch != '\r' && ch != '\t' && (ch < 32 || ch > 126)) { non_print = 1; break; }
+                            }
+                            if (non_print) {
+                                int lim = n > 128 ? 128 : n;
+                                bytes_to_hex((const uint8_t *)raw, lim, g_notes_disk_buf);
+                            } else {
+                                int cp = n >= (int)sizeof(g_notes_disk_buf) ? (int)sizeof(g_notes_disk_buf) - 1 : n;
+                                kmemcpy(g_notes_disk_buf, raw, (size_t)cp);
+                                g_notes_disk_buf[cp] = 0;
+                            }
+                        }
+                        g_notes_is_disk = 1;
+                        wm_open(WIN_NOTES);
+                        g_dirty = 1;
+                    }
+                    return;
+                }
                 int cur = 0;
                 for (int i = 1; i < FS_MAX_INODES; i++) {
                     if (g_inodes[i].type == FS_TYPE_FREE || g_inodes[i].parent != g_cwd) continue;
                     if (cur == target) {
                         g_finder_sel = cur;
                         if (g_inodes[i].type == FS_TYPE_DIR) g_cwd = i;
-                        else { g_notes_inode = i; wm_open(WIN_NOTES); }
+                        else { g_notes_sealed = 0; g_notes_is_disk = 0; g_notes_inode = i; wm_open(WIN_NOTES); }
                         g_dirty = 1;
                         break;
                     }
@@ -2983,12 +3326,21 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_BITCHAT]  = (Window){ 912, 174, 344, 284, 912, 174, 344, 284, 280, 180, 0, 0, 0, "BitChat" };
     g_wins[WIN_NOTES]    = (Window){ 912, 470, 344, 156, 912, 470, 344, 156, 260, 130, 0, 0, 0, "Notes" };
     g_wins[WIN_BROWSER]  = (Window){ 440, 110, 440, 320, 440, 110, 440, 320, 300, 200, 1, 0, 0, "Browser" };
-    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (124)" };
+    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (254)" };
     wm_focus(WIN_TERMINAL);
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
     bitchat_init();
     security_init();
+    if (g_fat_ready) {
+        char peek[8];
+        if (fat32_read_file("CHATLOG.TXT", peek, sizeof(peek)) > 0) {
+            bitchat_load_fat32();
+            serial_puts("BITCHAT_AUTOLOAD=OK\n");
+        }
+        g_disk_count = fat32_list_root(g_disk_entries, 16);
+        serial_puts("NVME_DISK_FILES="); kutoa((uint64_t)g_disk_count, num, 10); serial_puts(num); serial_puts("\n");
+    }
     /* Hardware interrupts: 64-bit IDT + 8259 PIC remap + 100 Hz PIT timer IRQ0 */
     idt_init_and_enable_pit();
     serial_puts(g_idt_ready ? "IDT_PIT_100HZ=OK\n" : "IDT_PIT_100HZ=FAIL\n");

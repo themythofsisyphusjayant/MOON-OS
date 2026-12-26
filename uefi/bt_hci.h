@@ -40,11 +40,26 @@ static int bt_hci_build_le_scan(uint8_t enable, uint8_t filter_dup, uint8_t *out
     return bt_hci_build_cmd(0x200CU, p, 2, out);
 }
 
+static int g_bt_reset_rc = -99;
+
+/* Send a Bluetooth HCI command over USB Class-Specific Control EP0
+ * (bmRequestType=0x20 Host->Device Class Interface, bRequest=0x00). */
+static int bt_hci_send_cmd_xhci(int dev_idx, const uint8_t *cmd, uint32_t len) {
+    if (dev_idx < 0 || dev_idx >= g_xhci_dev_count) return -1;
+    XhciDev *d = &g_xhci_devs[dev_idx];
+    if (!d->ep0ring || len == 0 || len > 64) return -2;
+    static uint8_t bt_dma_buf[64] __attribute__((aligned(64)));
+    for (uint32_t i = 0; i < len; i++) bt_dma_buf[i] = cmd[i];
+    uint64_t setup = 0x0020ULL | ((uint64_t)len << 48);
+    return xhci_ep0_xfer(d, setup, 0, (uint64_t)(uintptr_t)bt_dma_buf, len);
+}
+
 static void bt_hci_init(void) {
     g_bt_dongle_found = 0;
     g_bt_slot_id = 0;
     g_bt_vid = 0;
     g_bt_pid = 0;
+    g_bt_reset_rc = -99;
 
     /* Verify Bluetooth Core Spec HCI command packet framing */
     uint8_t pkt_rst[8], pkt_bda[8], pkt_scn[8];
@@ -64,6 +79,7 @@ static void bt_hci_init(void) {
             g_bt_slot_id = (int)d->slot_id;
             g_bt_vid = d->vid;
             g_bt_pid = d->pid;
+            g_bt_reset_rc = bt_hci_send_cmd_xhci(k, pkt_rst, (uint32_t)n1);
             break;
         }
     }

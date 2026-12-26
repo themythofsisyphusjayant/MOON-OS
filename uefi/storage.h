@@ -646,4 +646,41 @@ create_new:
     return disk_rw_sector((uint64_t)free_lba, sec, 1);
 }
 
+typedef struct {
+    char name[16];
+    uint32_t size;
+    uint8_t attr;
+} Fat32Entry;
+
+static int fat32_list_root(Fat32Entry *out, int max_entries) {
+    if (!g_fat_ready || !out || max_entries <= 0) return 0;
+    static uint8_t sec[512];
+    int count = 0;
+    uint32_t clus = g_fat_root_clus;
+    while (clus >= 2 && clus < 0x0FFFFFF8 && count < max_entries) {
+        uint32_t lba = fat32_clus_to_lba(clus);
+        for (uint32_t s = 0; s < g_fat_spc && count < max_entries; s++) {
+            if (disk_rw_sector(lba + s, sec, 0) != 0) return count;
+            for (int off = 0; off < 512 && count < max_entries; off += 32) {
+                uint8_t *e = &sec[off];
+                if (e[0] == 0x00) return count;
+                if (e[0] == 0xE5 || e[11] == 0x0F || (e[11] & 0x08)) continue;
+                int p = 0;
+                for (int i = 0; i < 8 && e[i] != ' '; i++) out[count].name[p++] = (char)e[i];
+                if (e[8] != ' ') {
+                    out[count].name[p++] = '.';
+                    for (int i = 8; i < 11 && e[i] != ' '; i++) out[count].name[p++] = (char)e[i];
+                }
+                out[count].name[p] = 0;
+                out[count].attr = e[11];
+                out[count].size = (uint32_t)e[28] | ((uint32_t)e[29] << 8) |
+                                  ((uint32_t)e[30] << 16) | ((uint32_t)e[31] << 24);
+                count++;
+            }
+        }
+        clus = fat32_get_entry(clus);
+    }
+    return count;
+}
+
 #endif

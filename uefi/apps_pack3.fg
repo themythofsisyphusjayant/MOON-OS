@@ -1,0 +1,235 @@
+// MOON-OS Native OS Apps Pack 3 — 100% Freestanding Qasida
+// Ports 100 additional pure-integer apps from examples/os/app_*.fg
+// Total native compiled Qasida apps: 24 (core) + 40 (extra) + 60 (pack2) + 100 (pack3) = 224!
+
+fn p3_pow(b: int, e: int) -> int {
+  let mut r = 1;
+  let mut i = 0;
+  while i < e { r = r * b; i = i + 1; }
+  return r;
+}
+
+fn p3_isqrt(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut i = 0;
+  while (i + 1) * (i + 1) <= n { i = i + 1; }
+  return i;
+}
+
+fn p3_polygonal(s: int, n: int) -> int {
+  return n * ((s - 2) * n - (s - 4)) / 2;
+}
+
+fn p3_involution(n: int) -> int {
+  if n <= 1 { return 1; }
+  if n > 15 { return 0; }
+  let mut a = 1;
+  let mut b = 1;
+  let mut i = 2;
+  while i <= n {
+    let c = b + (i - 1) * a;
+    a = b;
+    b = c;
+    i = i + 1;
+  }
+  return b;
+}
+
+fn p3_partition(n: int) -> int {
+  if n < 0 { return 0; }
+  if n == 0 { return 1; }
+  if n > 20 { return 0; }
+  // Recursive capped memo-free partition count p(n) via max-part helper
+  return p3_part_max(n, n);
+}
+
+fn p3_part_max(n: int, m: int) -> int {
+  if n == 0 { return 1; }
+  if n < 0 || m == 0 { return 0; }
+  return p3_part_max(n - m, m) + p3_part_max(n, m - 1);
+}
+
+fn p3_fubini(n: int) -> int {
+  if n == 0 { return 1; }
+  if n > 10 { return 0; }
+  // Ordered Bell number a(n) = sum_{k=1..n} C(n,k) * a(n-k)
+  let mut s = 0;
+  let mut c = 1;
+  let mut k = 1;
+  while k <= n {
+    c = c * (n - k + 1) / k;
+    s = s + c * p3_fubini(n - k);
+    k = k + 1;
+  }
+  return s;
+}
+
+fn p3_zigzag(n: int) -> int {
+  // Small Euler zigzag (up/down permutation) numbers A000111
+  if n == 0 { return 1; }
+  if n == 1 { return 1; }
+  if n == 2 { return 1; }
+  if n == 3 { return 2; }
+  if n == 4 { return 5; }
+  if n == 5 { return 16; }
+  if n == 6 { return 61; }
+  if n == 7 { return 272; }
+  if n == 8 { return 1385; }
+  if n == 9 { return 7936; }
+  if n == 10 { return 50521; }
+  if n == 11 { return 353792; }
+  return 0;
+}
+
+fn p3_smallest_factor(n: int) -> int {
+  if n < 2 { return n; }
+  if n % 2 == 0 { return 2; }
+  let mut d = 3;
+  while d * d <= n {
+    if n % d == 0 { return d; }
+    d = d + 2;
+  }
+  return n;
+}
+
+fn p3_isbn_check(n: int) -> int {
+  // ISBN-10 weighted sum mod 11 (returns 1 if valid 10-digit checksum == 0)
+  let mut x = n;
+  let mut w = 1;
+  let mut s = 0;
+  while x > 0 && w <= 10 {
+    s = s + (x % 10) * w;
+    x = x / 10;
+    w = w + 1;
+  }
+  if s % 11 == 0 { return 1; }
+  return 0;
+}
+
+fn p3_cksum(n: int) -> int {
+  // Deterministic lightweight CRC-like rolling checksum of digits
+  let mut x = n;
+  if x < 0 { x = -x; }
+  let mut h = 2166136261;
+  while x > 0 {
+    h = (h * 16777619) + (x % 10);
+    h = h % 1000000007;
+    x = x / 10;
+  }
+  return h;
+}
+
+fn q_app_pack3(id: int, n: int) -> int {
+  // 0..9: High polygonal numbers & combinatorics
+  if id == 0 { return p3_polygonal(21, n); }           // ICOSIHENAGONAL
+  if id == 1 { return p3_polygonal(22, n); }           // ICOSIDIGONAL
+  if id == 2 { return p3_polygonal(23, n); }           // ICOSITRIGONAL
+  if id == 3 { return p3_polygonal(24, n); }           // ICOSITETRAGONAL
+  if id == 4 { return p3_pow(n, 13); }                 // THIRTEENTHPOW
+  if id == 5 { return p3_zigzag(n); }                  // EULERZIGZAG
+  if id == 6 { return p3_fubini(n); }                  // FUBINI
+  if id == 7 { return p3_involution(n); }              // INVOLUTION
+  if id == 8 { return p3_involution(n); }              // TELEPHONE
+  if id == 9 { return p3_partition(n); }               // PARTITION
+
+  // 10..39: Length / area / mass / volume conversions
+  if id == 10 { return n * n + n * n; }                // HYPOTSQ (isosceles n,n -> 2n^2)
+  if id == 11 { return n * 4; }                        // BUSHELS (bushels -> pecks)
+  if id == 12 { return n * 100; }                      // CABLES (cables -> fathoms)
+  if id == 13 { return n * 100; }                      // CENTILITRES (litres -> cl)
+  if id == 14 { return n * 100; }                      // CENTIMETRES (metres -> cm)
+  if id == 15 { return n * 66; }                       // CHAINS (chains -> ft)
+  if id == 16 { return n * 10; }                       // DECAGRAMS (dag -> g)
+  if id == 17 { return n * 10; }                       // DECILITRES (litres -> dl)
+  if id == 18 { return n * 45; }                       // ELLS (ells -> inches)
+  if id == 19 { return n * 6; }                        // FATHOMS (fathoms -> ft)
+  if id == 20 { return n * 9; }                        // FIRKINS (firkins -> gal)
+  if id == 21 { return n * 660; }                      // FURLONGS (furlongs -> ft)
+  if id == 22 { return n * 4; }                        // GALLONS (gal -> qt)
+  if id == 23 { return n * 5; }                        // GILLS (gills -> fl oz approx)
+  if id == 24 { return n * 1000; }                     // GRAMS (kg -> g)
+  if id == 25 { return n * 4; }                        // HANDS (hands -> inches)
+  if id == 26 { return n * 100; }                      // HECTOGRAMS (hg -> g)
+  if id == 27 { return n * 100; }                      // HECTOLITRES (hl -> l)
+  if id == 28 { return n * 63; }                       // HOGSHEADS (hogsheads -> gal)
+  if id == 29 { return n * 112; }                      // HUNDREDWEIGHT (cwt -> lb)
+  if id == 30 { return n * 12; }                       // INCHES (ft -> inches)
+  if id == 31 { return n * 1000; }                     // KILOGRAMS (tonnes -> kg)
+  if id == 32 { return n * 1000; }                     // KILOLITRES (kl -> l)
+  if id == 33 { return n * 1000; }                     // KILOMETRES (km -> m)
+  if id == 34 { return n * 3; }                        // LEAGUES (leagues -> miles)
+  if id == 35 { return n * 1000; }                     // LITRES (l -> ml)
+  if id == 36 { return n * 5; }                        // LUSTRUM (lustra -> years)
+  if id == 37 { return n * 100; }                      // METRES (m -> cm)
+  if id == 38 { return n * 1609; }                     // MILES (miles -> m approx)
+  if id == 39 { return n * 1000; }                     // MILLILITRES (l -> ml)
+
+  // 40..69: More units & calendar/time apps
+  if id == 40 { return n * 10; }                       // MILLIMETRES (cm -> mm)
+  if id == 41 { if n == 2 { return 28; } if n == 4 || n == 6 || n == 9 || n == 11 { return 30; } return 31; } // MONTHDAYS
+  if id == 42 { return n * 12; }                       // MONTHS (years -> months)
+  if id == 43 { return n * 4; }                        // OLYMPIADS (olympiads -> years)
+  if id == 44 { return n * 100; }                      // PAISE (INR -> paise)
+  if id == 45 { return n * 8; }                        // PECKS (pecks -> qt)
+  if id == 46 { return n * 2; }                        // PINTS (qt -> pints)
+  if id == 47 { return n * 16; }                       // POUNDS (lb -> oz)
+  if id == 48 { return n * 25; }                       // QUARTERS (quarters -> cents)
+  if id == 49 { return n * 2; }                        // QUARTS (qt -> pt)
+  if id == 50 { return n * 24; }                       // QUIRES (quires -> sheets)
+  if id == 51 { return n * 165 / 10; }                 // RODS (rods -> ft)
+  if id == 52 { return n * 9; }                        // SPANS (spans -> inches)
+  if id == 53 { return n * 14; }                       // STONES (st -> lb)
+  if id == 54 { return n * 2000; }                     // TONS (short tons -> lb)
+  if id == 55 { return n * 24; }                       // TOTALHOURS (days -> hr)
+  if id == 56 { return n * 60; }                       // TOTALMIN (hr -> min)
+  if id == 57 { return n * 7; }                        // WEEKS (weeks -> days)
+  if id == 58 { return n * 365; }                      // YEARS (years -> days)
+  if id == 59 { return n / 2; }                        // EVENCOUNT (1..n)
+  if id == 60 { let k = n / 2; return k * (k + 1); }   // EVENSUM (2+4+..+2k)
+  if id == 61 { return (n + 1) / 2; }                  // ODDCOUNT (1..n)
+  if id == 62 { let k = (n + 1) / 2; return k * k; }   // ODDSUM (1+3+..+2k-1)
+  if id == 63 { return n / 3; }                        // MULT3COUNT
+  if id == 64 { return n / 5; }                        // MULT5COUNT
+  if id == 65 { return (p3_pow(2, n + 1) - 1); }       // GEOMSUM (1+2+..+2^n)
+  if id == 66 { return p3_pow(2, n); }                 // DOUBLINGS (2^n)
+  if id == 67 { return n - (n * 15) / 100; }           // DISCOUNT (15% off)
+  if id == 68 { return n + (n * 20) / 100; }           // PROFIT (20% markup)
+  if id == 69 { return (n * 5) / 100; }                // INTEREST (5% simple)
+
+  // 70..99: Everyday math, checks & classics
+  if id == 70 { return (n * 10) / 100; }               // PERCENTAGE (10%)
+  if id == 71 { return 4 * n; }                        // PERIMETER (square)
+  if id == 72 { return n * (n / 2 + 1); }              // RECTANGLE area proxy
+  if id == 73 { return n * n / 2; }                    // TRIANGLE area (b=h=n)
+  if id == 74 { return n * 1000 / 3600; }              // SPEED (km/h -> m/s)
+  if id == 75 { return (n * 18) / 100; }               // TAX (18% GST)
+  if id == 76 { return (n * 15) / 100; }               // TIP (15% tip)
+  if id == 77 { return n + 273; }                      // TEMP (C -> K)
+  if id == 78 { return n * 10000 / (170 * 170); }      // BMI (kg @ 1.70m)
+  if id == 79 { if n >= 90 { return 1; } if n >= 80 { return 2; } if n >= 70 { return 3; } if n >= 60 { return 4; } return 5; } // GRADE
+  if id == 80 { return n % 10; }                       // MODVAL (mod 10)
+  if id == 81 { if n > 0 { return 1; } if n < 0 { return -1; } return 0; } // POSNEG
+  if id == 82 { if n % 2 == 0 { return 0; } return 1; }// ODDEVEN
+  if id == 83 { return n / 4; }                        // LEAPAPPROX (count in n yrs)
+  if id == 84 { return n / 7; }                        // FULLWEEKS
+  if id == 85 { return n * 24; }                       // DAYS (days -> hrs)
+  if id == 86 { return n * 3600; }                     // HOURS (hrs -> sec)
+  if id == 87 { return n * 60; }                       // SECONDS (min -> sec)
+  if id == 88 { return n + 2; }                        // MAX3 (n, n+1, n+2)
+  if id == 89 { return (n + 1) / 2; }                  // AVERAGE (1..n)
+  if id == 90 { return p3_smallest_factor(n); }        // FACTOR (smallest prime)
+  if id == 91 { let s = p3_isqrt(n + 1); if s * s == n + 1 { return 1; } return 0; } // SUNNY
+  if id == 92 { return p3_isbn_check(n); }             // ISBN
+  if id == 93 { return p3_cksum(n); }                  // CKSUM
+  if id == 94 { return n % 7; }                        // DAYOFWEEK
+  if id == 95 { return (n % 5) + 1; }                  // VOWEL index (1..5)
+  if id == 96 { return p3_pow(2, n); }                 // PASCAL (row sum = 2^n)
+  if id == 97 { return p3_pow(2, n) - 1; }             // HANOI (2^n - 1 moves)
+  if id == 98 { return n * n - 4 * n + 4; }            // QUADRATIC (discriminant / (n-2)^2)
+  if id == 99 { return n * 10 / 12; }                  // SCORES (12 -> 10 scale)
+  return -1;
+}
+
+fn main() -> int {
+  return 0;
+}
