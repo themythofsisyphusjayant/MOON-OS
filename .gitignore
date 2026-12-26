@@ -3,3 +3,4 @@ __pycache__/
 *.vvp
 examples/os/*_soc2.fg
 .venv/
+uefi/out/

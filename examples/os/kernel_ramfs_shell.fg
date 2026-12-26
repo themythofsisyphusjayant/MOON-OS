@@ -1,0 +1,775 @@
+// MOON-OS Step 1: Hierarchical RAM Filesystem + Interactive Qasida Shell
+// Target: big32 (RV32IMAC) freestanding — 100% Qasida, zero C loader, zero libc.
+//
+// Interactive UART shell commands (case-insensitive):
+//   HELP                list commands
+//   PWD                 print current working directory
+//   LS                  list entries in current directory
+//   MKDIR <name>        create subdirectory in cwd (name up to 12 chars)
+//   CD <name|..|/>      change directory
+//   WRITE <name> <txt>  create/overwrite file (up to 128 bytes)
+//   CAT <name>          print file contents
+//   RM <name>           delete file (reclaims block) or empty directory
+//   STAT                print inode/block usage and free-list count
+//   QUIT                print BYE and halt
+//
+// Memory map (flat 64 KB DMEM, stack grows down from 0xFFFC):
+//   0x10000000 (268435456) UART TX (WO)
+//   0x10000004 (268435460) UART RX (RO, -1 when empty)
+//   0x8000 (32768)  cwd inode index (root = 0)
+//   0x8004 (32772)  block free-list head (-1 = empty)
+//   0x8008 (32776)  next bump block index (0..32)
+//   0x800C (32780)  line length
+//   0x8010 (32784)  cmd start, 0x8014 cmd end
+//   0x8018 (32792)  arg1 start, 0x801C arg1 end
+//   0x8020 (32800)  arg2 start
+//   0x8024 (32804)  temp name word 0, 0x8028 word 1, 0x802C word 2
+//   0x8040 (32832)  line buffer (64 words, 1 ASCII byte per word)
+//   0x8200 (33280)  inode table: 32 slots x 32 bytes
+//                     +0  type (0=free, 1=file, 2=dir)
+//                     +4  parent inode index
+//                     +8  size in bytes (files)
+//                     +12 block index (-1 if none)
+//                     +16 name0 (chars 0..3 packed LE)
+//                     +20 name1 (chars 4..7 packed LE)
+//                     +24 name2 (chars 8..11 packed LE)
+//                     +28 flags (reserved)
+//   0x9000 (36864)  data blocks: 32 blocks x 128 bytes (32 words packed 4B/word)
+//                     total 4 KB (0x9000..0x9FFF)
+//   0xA000..0xFFFC  free stack space (~24 KB)
+
+fn put(c: int) {
+  poke32(268435456, c);
+}
+
+fn nl() {
+  put(10);
+}
+
+fn sp() {
+  put(32);
+}
+
+fn print_num(n: int) {
+  if n == 0 {
+    put(48);
+    return;
+  }
+  let mut v = n;
+  if v < 0 {
+    put(45);
+    v = 0 - v;
+  }
+  let mut d = 10000;
+  let mut started = 0;
+  while d > 0 {
+    let q = v / d;
+    if q > 0 {
+      started = 1;
+    }
+    if started == 1 {
+      put(48 + q);
+      v = v - q * d;
+    }
+    d = d / 10;
+  }
+}
+
+fn to_upper(c: int) -> int {
+  if c >= 97 {
+    if c <= 122 {
+      return c - 32;
+    }
+  }
+  return c;
+}
+
+fn is_ws(c: int) -> int {
+  if c == 32 {
+    return 1;
+  }
+  if c == 9 {
+    return 1;
+  }
+  return 0;
+}
+
+fn lb_get(i: int) -> int {
+  return peek32(32832 + i * 4);
+}
+
+fn lb_set(i: int, c: int) {
+  poke32(32832 + i * 4, c);
+}
+
+fn inode_addr(idx: int) -> int {
+  return 33280 + idx * 32;
+}
+
+fn block_addr(b: int) -> int {
+  return 36864 + b * 128;
+}
+
+fn err_msg(code: int) {
+  // "ERR:"
+  put(69);
+  put(82);
+  put(82);
+  put(58);
+  if code == 1 {
+    // ARG
+    put(65); put(82); put(71);
+  } else if code == 2 {
+    // NOENT
+    put(78); put(79); put(69); put(78); put(84);
+  } else if code == 3 {
+    // EXIST
+    put(69); put(88); put(73); put(83); put(84);
+  } else if code == 4 {
+    // ISDIR
+    put(73); put(83); put(68); put(73); put(82);
+  } else if code == 5 {
+    // NOTDIR
+    put(78); put(79); put(84); put(68); put(73); put(82);
+  } else if code == 6 {
+    // NOTEMPTY
+    put(78); put(79); put(84); put(69); put(77); put(80); put(84); put(89);
+  } else if code == 7 {
+    // FULL
+    put(70); put(85); put(76); put(76);
+  } else {
+    // CMD
+    put(67); put(77); put(68);
+  }
+  nl();
+}
+
+fn ok_msg() {
+  put(79);
+  put(75);
+  nl();
+}
+
+// Pack linebuf[start..end) into scratch name words at 32804..32812 (up to 12 chars)
+fn pack_name(start: int, end: int) {
+  poke32(32804, 0);
+  poke32(32808, 0);
+  poke32(32812, 0);
+  let mut n = end - start;
+  if n > 12 {
+    n = 12;
+  }
+  let mut i = 0;
+  while i < n {
+    let ch = lb_get(start + i) & 255;
+    let wi = i >> 2;
+    let sh = (i & 3) << 3;
+    let addr = 32804 + wi * 4;
+    poke32(addr, peek32(addr) | (ch << sh));
+    i = i + 1;
+  }
+}
+
+fn name_matches_inode(idx: int) -> int {
+  let ia = inode_addr(idx);
+  if peek32(ia + 16) != peek32(32804) { return 0; }
+  if peek32(ia + 20) != peek32(32808) { return 0; }
+  if peek32(ia + 24) != peek32(32812) { return 0; }
+  return 1;
+}
+
+fn print_inode_name(idx: int) {
+  let ia = inode_addr(idx);
+  let mut i = 0;
+  while i < 12 {
+    let wi = i >> 2;
+    let sh = (i & 3) << 3;
+    let w = peek32(ia + 16 + wi * 4);
+    let ch = (w >> sh) & 255;
+    if ch == 0 {
+      return;
+    }
+    put(ch);
+    i = i + 1;
+  }
+}
+
+fn fs_init() {
+  poke32(32768, 0);     // cwd = root (0)
+  poke32(32772, 0 - 1); // free_block_head = -1
+  poke32(32776, 0);     // next_bump_block = 0
+  let mut i = 0;
+  while i < 32 {
+    let ia = inode_addr(i);
+    poke32(ia, 0);
+    poke32(ia + 4, 0);
+    poke32(ia + 8, 0);
+    poke32(ia + 12, 0 - 1);
+    poke32(ia + 16, 0);
+    poke32(ia + 20, 0);
+    poke32(ia + 24, 0);
+    poke32(ia + 28, 0);
+    i = i + 1;
+  }
+  // Root directory at inode 0
+  poke32(33280, 2);      // type = dir
+  poke32(33284, 0);      // parent = 0
+  poke32(33296, 47);     // "/"
+}
+
+fn alloc_inode() -> int {
+  let mut i = 1;
+  while i < 32 {
+    if peek32(inode_addr(i)) == 0 {
+      return i;
+    }
+    i = i + 1;
+  }
+  return 0 - 1;
+}
+
+fn alloc_block() -> int {
+  let head = peek32(32772);
+  if head >= 0 {
+    let nxt = peek32(block_addr(head));
+    poke32(32772, nxt);
+    return head;
+  }
+  let b = peek32(32776);
+  if b >= 32 {
+    return 0 - 1;
+  }
+  poke32(32776, b + 1);
+  return b;
+}
+
+fn free_block(b: int) {
+  if b < 0 {
+    return;
+  }
+  poke32(block_addr(b), peek32(32772));
+  poke32(32772, b);
+}
+
+fn find_in_cwd() -> int {
+  let cwd = peek32(32768);
+  let mut i = 1;
+  while i < 32 {
+    let ia = inode_addr(i);
+    if peek32(ia) != 0 {
+      if peek32(ia + 4) == cwd {
+        if name_matches_inode(i) == 1 {
+          return i;
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return 0 - 1;
+}
+
+fn dir_has_children(idx: int) -> int {
+  let mut i = 1;
+  while i < 32 {
+    let ia = inode_addr(i);
+    if peek32(ia) != 0 {
+      if peek32(ia + 4) == idx {
+        return 1;
+      }
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+// Command word matching (case-insensitive) against linebuf[cmd_s..cmd_e)
+fn cmd_eq2(a: int, b: int) -> int {
+  let s = peek32(32784);
+  let e = peek32(32788);
+  if e - s != 2 { return 0; }
+  if to_upper(lb_get(s)) != a { return 0; }
+  if to_upper(lb_get(s + 1)) != b { return 0; }
+  return 1;
+}
+
+fn cmd_eq3(a: int, b: int, c: int) -> int {
+  let s = peek32(32784);
+  let e = peek32(32788);
+  if e - s != 3 { return 0; }
+  if to_upper(lb_get(s)) != a { return 0; }
+  if to_upper(lb_get(s + 1)) != b { return 0; }
+  if to_upper(lb_get(s + 2)) != c { return 0; }
+  return 1;
+}
+
+fn cmd_eq4(a: int, b: int, c: int, d: int) -> int {
+  let s = peek32(32784);
+  let e = peek32(32788);
+  if e - s != 4 { return 0; }
+  if to_upper(lb_get(s)) != a { return 0; }
+  if to_upper(lb_get(s + 1)) != b { return 0; }
+  if to_upper(lb_get(s + 2)) != c { return 0; }
+  if to_upper(lb_get(s + 3)) != d { return 0; }
+  return 1;
+}
+
+fn cmd_eq5(a: int, b: int, c: int, d: int, e0: int) -> int {
+  let s = peek32(32784);
+  let e = peek32(32788);
+  if e - s != 5 { return 0; }
+  if to_upper(lb_get(s)) != a { return 0; }
+  if to_upper(lb_get(s + 1)) != b { return 0; }
+  if to_upper(lb_get(s + 2)) != c { return 0; }
+  if to_upper(lb_get(s + 3)) != d { return 0; }
+  if to_upper(lb_get(s + 4)) != e0 { return 0; }
+  return 1;
+}
+
+fn print_pwd_rec(idx: int) {
+  if idx == 0 {
+    return;
+  }
+  let p = peek32(inode_addr(idx) + 4);
+  print_pwd_rec(p);
+  put(47);
+  print_inode_name(idx);
+}
+
+fn cmd_pwd() {
+  let cwd = peek32(32768);
+  if cwd == 0 {
+    put(47);
+    nl();
+    return;
+  }
+  print_pwd_rec(cwd);
+  nl();
+}
+
+fn cmd_ls() {
+  let cwd = peek32(32768);
+  let mut count = 0;
+  let mut i = 1;
+  while i < 32 {
+    let ia = inode_addr(i);
+    let t = peek32(ia);
+    if t != 0 {
+      if peek32(ia + 4) == cwd {
+        if t == 2 {
+          put(68); put(32); // "D "
+        } else {
+          put(70); put(32); // "F "
+        }
+        print_inode_name(i);
+        if t == 1 {
+          sp();
+          print_num(peek32(ia + 8));
+        }
+        nl();
+        count = count + 1;
+      }
+    }
+    i = i + 1;
+  }
+  if count == 0 {
+    // "(empty)"
+    put(40); put(101); put(109); put(112); put(116); put(121); put(41);
+    nl();
+  }
+}
+
+fn cmd_mkdir() {
+  let a1s = peek32(32792);
+  let a1e = peek32(32796);
+  if a1e <= a1s {
+    err_msg(1);
+    return;
+  }
+  pack_name(a1s, a1e);
+  if find_in_cwd() >= 0 {
+    err_msg(3);
+    return;
+  }
+  let idx = alloc_inode();
+  if idx < 0 {
+    err_msg(7);
+    return;
+  }
+  let ia = inode_addr(idx);
+  poke32(ia, 2);
+  poke32(ia + 4, peek32(32768));
+  poke32(ia + 8, 0);
+  poke32(ia + 12, 0 - 1);
+  poke32(ia + 16, peek32(32804));
+  poke32(ia + 20, peek32(32808));
+  poke32(ia + 24, peek32(32812));
+  ok_msg();
+}
+
+fn cmd_cd() {
+  let a1s = peek32(32792);
+  let a1e = peek32(32796);
+  if a1e <= a1s {
+    poke32(32768, 0);
+    return;
+  }
+  let alen = a1e - a1s;
+  if alen == 1 {
+    if lb_get(a1s) == 47 {
+      poke32(32768, 0);
+      return;
+    }
+  }
+  if alen == 2 {
+    if lb_get(a1s) == 46 {
+      if lb_get(a1s + 1) == 46 {
+        let cwd = peek32(32768);
+        poke32(32768, peek32(inode_addr(cwd) + 4));
+        return;
+      }
+    }
+  }
+  pack_name(a1s, a1e);
+  let idx = find_in_cwd();
+  if idx < 0 {
+    err_msg(2);
+    return;
+  }
+  if peek32(inode_addr(idx)) != 2 {
+    err_msg(5);
+    return;
+  }
+  poke32(32768, idx);
+}
+
+fn cmd_write() {
+  let a1s = peek32(32792);
+  let a1e = peek32(32796);
+  if a1e <= a1s {
+    err_msg(1);
+    return;
+  }
+  let a2s = peek32(32800);
+  let llen = peek32(32780);
+  let mut tlen = 0;
+  if a2s >= 0 {
+    tlen = llen - a2s;
+  }
+  if tlen > 128 {
+    tlen = 128;
+  }
+  pack_name(a1s, a1e);
+  let mut idx = find_in_cwd();
+  if idx >= 0 {
+    if peek32(inode_addr(idx)) == 2 {
+      err_msg(4);
+      return;
+    }
+    // Overwrite: reuse existing block or allocate one if empty
+    let ia0 = inode_addr(idx);
+    let oldb = peek32(ia0 + 12);
+    if tlen == 0 {
+      if oldb >= 0 {
+        free_block(oldb);
+        poke32(ia0 + 12, 0 - 1);
+      }
+      poke32(ia0 + 8, 0);
+      ok_msg();
+      return;
+    }
+    if oldb < 0 {
+      let nb = alloc_block();
+      if nb < 0 {
+        err_msg(7);
+        return;
+      }
+      poke32(ia0 + 12, nb);
+    }
+  } else {
+    idx = alloc_inode();
+    if idx < 0 {
+      err_msg(7);
+      return;
+    }
+    let mut b = 0 - 1;
+    if tlen > 0 {
+      b = alloc_block();
+      if b < 0 {
+        err_msg(7);
+        return;
+      }
+    }
+    let ia1 = inode_addr(idx);
+    poke32(ia1, 1);
+    poke32(ia1 + 4, peek32(32768));
+    poke32(ia1 + 12, b);
+    poke32(ia1 + 16, peek32(32804));
+    poke32(ia1 + 20, peek32(32808));
+    poke32(ia1 + 24, peek32(32812));
+  }
+  let ia = inode_addr(idx);
+  let blk = peek32(ia + 12);
+  poke32(ia + 8, tlen);
+  if tlen > 0 {
+    let ba = block_addr(blk);
+    // Clear 32 words first
+    let mut w = 0;
+    while w < 32 {
+      poke32(ba + w * 4, 0);
+      w = w + 1;
+    }
+    let mut i = 0;
+    while i < tlen {
+      let ch = lb_get(a2s + i) & 255;
+      let wa = ba + (i >> 2) * 4;
+      let sh = (i & 3) << 3;
+      poke32(wa, peek32(wa) | (ch << sh));
+      i = i + 1;
+    }
+  }
+  ok_msg();
+}
+
+fn cmd_cat() {
+  let a1s = peek32(32792);
+  let a1e = peek32(32796);
+  if a1e <= a1s {
+    err_msg(1);
+    return;
+  }
+  pack_name(a1s, a1e);
+  let idx = find_in_cwd();
+  if idx < 0 {
+    err_msg(2);
+    return;
+  }
+  let ia = inode_addr(idx);
+  if peek32(ia) == 2 {
+    err_msg(4);
+    return;
+  }
+  let sz = peek32(ia + 8);
+  let blk = peek32(ia + 12);
+  if sz > 0 {
+    if blk >= 0 {
+      let ba = block_addr(blk);
+      let mut i = 0;
+      while i < sz {
+        let w = peek32(ba + (i >> 2) * 4);
+        let sh = (i & 3) << 3;
+        put((w >> sh) & 255);
+        i = i + 1;
+      }
+    }
+  }
+  nl();
+}
+
+fn cmd_rm() {
+  let a1s = peek32(32792);
+  let a1e = peek32(32796);
+  if a1e <= a1s {
+    err_msg(1);
+    return;
+  }
+  pack_name(a1s, a1e);
+  let idx = find_in_cwd();
+  if idx < 0 {
+    err_msg(2);
+    return;
+  }
+  let ia = inode_addr(idx);
+  if peek32(ia) == 2 {
+    if dir_has_children(idx) == 1 {
+      err_msg(6);
+      return;
+    }
+  } else {
+    free_block(peek32(ia + 12));
+  }
+  poke32(ia, 0);
+  poke32(ia + 4, 0);
+  poke32(ia + 8, 0);
+  poke32(ia + 12, 0 - 1);
+  poke32(ia + 16, 0);
+  poke32(ia + 20, 0);
+  poke32(ia + 24, 0);
+  ok_msg();
+}
+
+fn cmd_stat() {
+  let mut used_i = 0;
+  let mut i = 0;
+  while i < 32 {
+    if peek32(inode_addr(i)) != 0 {
+      used_i = used_i + 1;
+    }
+    i = i + 1;
+  }
+  let mut fl = 0;
+  let mut b = peek32(32772);
+  while b >= 0 {
+    fl = fl + 1;
+    b = peek32(block_addr(b));
+  }
+  let used_b = peek32(32776) - fl;
+  // "I:" used_i "/32 B:" used_b "/32 F:" fl
+  put(73); put(58);
+  print_num(used_i);
+  put(47); print_num(32);
+  sp();
+  put(66); put(58);
+  print_num(used_b);
+  put(47); print_num(32);
+  sp();
+  put(70); put(58);
+  print_num(fl);
+  nl();
+}
+
+fn cmd_help() {
+  // "LS CD CAT WRITE RM MKDIR PWD STAT HELP QUIT"
+  put(76); put(83); sp();
+  put(67); put(68); sp();
+  put(67); put(65); put(84); sp();
+  put(87); put(82); put(73); put(84); put(69); sp();
+  put(82); put(77); sp();
+  put(77); put(75); put(68); put(73); put(82); sp();
+  put(80); put(87); put(68); sp();
+  put(83); put(84); put(65); put(84); sp();
+  put(72); put(69); put(76); put(80); sp();
+  put(81); put(85); put(73); put(84);
+  nl();
+}
+
+fn parse_line() {
+  let llen = peek32(32780);
+  let mut i = 0;
+  while i < llen {
+    if is_ws(lb_get(i)) == 0 {
+      break;
+    }
+    i = i + 1;
+  }
+  let cmd_s = i;
+  while i < llen {
+    if is_ws(lb_get(i)) == 1 {
+      break;
+    }
+    i = i + 1;
+  }
+  let cmd_e = i;
+  poke32(32784, cmd_s);
+  poke32(32788, cmd_e);
+
+  while i < llen {
+    if is_ws(lb_get(i)) == 0 {
+      break;
+    }
+    i = i + 1;
+  }
+  let a1s = i;
+  while i < llen {
+    if is_ws(lb_get(i)) == 1 {
+      break;
+    }
+    i = i + 1;
+  }
+  let a1e = i;
+  poke32(32792, a1s);
+  poke32(32796, a1e);
+
+  while i < llen {
+    if is_ws(lb_get(i)) == 0 {
+      break;
+    }
+    i = i + 1;
+  }
+  if i < llen {
+    poke32(32800, i);
+  } else {
+    poke32(32800, 0 - 1);
+  }
+}
+
+fn uart_read_line() {
+  let mut n = 0;
+  let mut done = 0;
+  while done == 0 {
+    let ch = peek32(268435460);
+    if ch != 0 - 1 {
+      if ch == 10 {
+        nl();
+        done = 1;
+      } else if ch == 13 {
+        // ignore CR
+      } else if ch == 8 {
+        if n > 0 {
+          n = n - 1;
+        }
+      } else if ch == 127 {
+        if n > 0 {
+          n = n - 1;
+        }
+      } else {
+        if n < 63 {
+          lb_set(n, ch);
+          n = n + 1;
+          put(ch);
+        }
+      }
+    }
+  }
+  poke32(32780, n);
+}
+
+fn main() {
+  fs_init();
+  // "MOON-OS RAMFS\n"
+  put(77); put(79); put(79); put(78); put(45); put(79); put(83); sp();
+  put(82); put(65); put(77); put(70); put(83); nl();
+
+  let mut running = 1;
+  while running == 1 {
+    // Prompt: "<cwd>> "
+    let cwd = peek32(32768);
+    if cwd == 0 {
+      put(47);
+    } else {
+      print_pwd_rec(cwd);
+    }
+    put(62);
+    sp();
+
+    uart_read_line();
+    parse_line();
+    let cs = peek32(32784);
+    let ce = peek32(32788);
+    if ce > cs {
+      if cmd_eq2(76, 83) == 1 {
+        cmd_ls();
+      } else if cmd_eq2(67, 68) == 1 {
+        cmd_cd();
+      } else if cmd_eq2(82, 77) == 1 {
+        cmd_rm();
+      } else if cmd_eq3(67, 65, 84) == 1 {
+        cmd_cat();
+      } else if cmd_eq3(80, 87, 68) == 1 {
+        cmd_pwd();
+      } else if cmd_eq4(72, 69, 76, 80) == 1 {
+        cmd_help();
+      } else if cmd_eq4(83, 84, 65, 84) == 1 {
+        cmd_stat();
+      } else if cmd_eq4(81, 85, 73, 84) == 1 {
+        put(66); put(89); put(69); nl();
+        running = 0;
+      } else if cmd_eq5(87, 82, 73, 84, 69) == 1 {
+        cmd_write();
+      } else if cmd_eq5(77, 75, 68, 73, 82) == 1 {
+        cmd_mkdir();
+      } else {
+        err_msg(0);
+      }
+    }
+  }
+}

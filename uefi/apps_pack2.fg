@@ -1,0 +1,196 @@
+// MOON-OS Native OS Apps Pack 2 — 100% Freestanding Qasida
+// Ports 60 additional pure-integer apps from examples/os/app_*.fg
+// Total native compiled Qasida apps: 24 (core) + 40 (extra) + 60 (pack2) = 124!
+
+fn p2_isqrt(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut i = 0;
+  while (i + 1) * (i + 1) <= n { i = i + 1; }
+  return i;
+}
+
+fn p2_stirling2(n: int, k: int) -> int {
+  if n == 0 { if k == 0 { return 1; } return 0; }
+  if k == 0 || k > n { return 0; }
+  if n > 10 { return 0; }
+  return k * p2_stirling2(n - 1, k) + p2_stirling2(n - 1, k - 1);
+}
+
+fn p2_eulerian(n: int, k: int) -> int {
+  if k < 0 || k >= n { return 0; }
+  if n <= 1 { return 1; }
+  if n > 10 { return 0; }
+  return (n - k) * p2_eulerian(n - 1, k - 1) + (k + 1) * p2_eulerian(n - 1, k);
+}
+
+fn p2_hyperfact(n: int) -> int {
+  let mut r = 1;
+  let mut i = 1;
+  let mut lim = n; if lim > 6 { lim = 6; }
+  while i <= lim {
+    let mut j = 0;
+    while j < i { r = r * i; j = j + 1; }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn p2_primorial(n: int) -> int {
+  let mut r = 1;
+  let mut p = 2;
+  let mut lim = n; if lim > 43 { lim = 43; }
+  while p <= lim {
+    let mut d = 2; let mut isp = 1;
+    while d * d <= p { if p % d == 0 { isp = 0; } d = d + 1; }
+    if isp == 1 { r = r * p; }
+    p = p + 1;
+  }
+  return r;
+}
+
+fn p2_narayana(n: int) -> int {
+  if n <= 2 { return 1; }
+  let mut a = 1; let mut b = 1; let mut c = 1; let mut i = 3;
+  while i <= n { let t = c + a; a = b; b = c; c = t; i = i + 1; }
+  return c;
+}
+
+fn p2_sylvester(n: int) -> int {
+  let mut s = 2; let mut i = 0; let mut lim = n; if lim > 5 { lim = 5; }
+  while i < lim { s = s * (s - 1) + 1; i = i + 1; }
+  return s;
+}
+
+fn p2_stern(n: int) -> int {
+  if n <= 1 { return n; }
+  if (n & 1) == 0 { return p2_stern(n / 2); }
+  return p2_stern(n / 2) + p2_stern(n / 2 + 1);
+}
+
+fn p2_pow(b: int, e: int) -> int {
+  let mut r = 1; let mut i = 0;
+  while i < e { r = r * b; i = i + 1; }
+  return r;
+}
+
+fn p2_is_prime(n: int) -> int {
+  if n < 2 { return 0; }
+  let mut d = 2;
+  while d * d <= n { if n % d == 0 { return 0; } d = d + 1; }
+  return 1;
+}
+
+fn p2_rev(n: int) -> int {
+  let mut x = n; if x < 0 { x = 0 - x; }
+  let mut r = 0;
+  while x > 0 { r = r * 10 + (x % 10); x = x / 10; }
+  return r;
+}
+
+fn p2_emirp(n: int) -> int {
+  let rv = p2_rev(n);
+  if rv == n { return 0; }
+  if p2_is_prime(n) == 1 && p2_is_prime(rv) == 1 { return 1; }
+  return 0;
+}
+
+fn p2_palin(n: int) -> int {
+  if n < 0 { return 0; }
+  if p2_rev(n) == n { return 1; }
+  return 0;
+}
+
+fn p2_twin(n: int) -> int {
+  if p2_is_prime(n) == 1 && p2_is_prime(n + 2) == 1 { return 1; }
+  return 0;
+}
+
+fn p2_absval(n: int) -> int {
+  if n < 0 { return 0 - n; }
+  return n;
+}
+
+fn p2_leap(y: int) -> int {
+  if y % 400 == 0 { return 1; }
+  if y % 100 == 0 { return 0; }
+  if y % 4 == 0 { return 1; }
+  return 0;
+}
+
+// Unified dispatcher for 60 additional native Qasida apps (id = 0..59)
+fn q_app_pack2(id: int, n: int) -> int {
+  // Figurate / Polygonal (0..13)
+  if id == 0  { return n * (10 * n - 8) / 2; }                  // dodecagonal
+  if id == 1  { return n * (9 * n - 7) / 2; }                   // hendecagonal
+  if id == 2  { return n * (11 * n - 9) / 2; }                  // tridecagonal
+  if id == 3  { return n * (12 * n - 10) / 2; }                 // tetradecagonal
+  if id == 4  { return n * (13 * n - 11) / 2; }                 // pentadecagonal
+  if id == 5  { return n * (14 * n - 12) / 2; }                 // hexadecagonal
+  if id == 6  { return n * (15 * n - 13) / 2; }                 // heptadecagonal
+  if id == 7  { return n * (16 * n - 14) / 2; }                 // octadecagonal
+  if id == 8  { return n * (17 * n - 15) / 2; }                 // enneadecagonal
+  if id == 9  { return n * (18 * n - 16) / 2; }                 // icosagonal
+  if id == 10 { return n * (3 * n - 1) * (3 * n - 2) / 2; }     // dodecahedral
+  if id == 11 { return n * (5 * n * n - 5 * n + 2) / 2; }       // icosahedral
+  if id == 12 { return n * (2 * n * n + 1) / 3; }               // truncatedoct-lite
+  if id == 13 { return n * (n * n - 1) / 6; }                   // tetra-diff
+
+  // Powers 4..12 (14..22)
+  if id == 14 { return p2_pow(n, 4); }                          // fourthpower
+  if id == 15 { return p2_pow(n, 5); }                          // fifthpower
+  if id == 16 { return p2_pow(n, 6); }                          // sixthpower
+  if id == 17 { return p2_pow(n, 7); }                          // seventhpower
+  if id == 18 { return p2_pow(n, 8); }                          // eighthpower
+  if id == 19 { return p2_pow(n, 9); }                          // ninthpower
+  if id == 20 { return p2_pow(n, 10); }                         // tenthpower
+  if id == 21 { return p2_pow(n, 11); }                         // eleventhpower
+  if id == 22 { return p2_pow(n, 12); }                         // twelfthpower
+
+  // Classic Number Theory & Combinatorics (23..36)
+  if id == 23 { return p2_hyperfact(n); }                       // hyperfactorial
+  if id == 24 { return p2_primorial(n); }                       // primorial
+  if id == 25 { return p2_narayana(n); }                        // narayana
+  if id == 26 { return p2_sylvester(n); }                       // sylvester
+  if id == 27 { return p2_stern(n); }                           // stern
+  if id == 28 { return p2_stirling2(n, 2); }                    // stirling2 (k=2)
+  if id == 29 { return p2_eulerian(n, 1); }                     // eulerian (k=1)
+  if id == 30 { return p2_emirp(n); }                           // emirp
+  if id == 31 { return p2_palin(n); }                           // palindrome
+  if id == 32 { return p2_twin(n); }                            // twinprimes
+  if id == 33 { return p2_absval(n); }                          // absval
+  if id == 34 { return p2_leap(n); }                            // leap
+  if id == 35 { return p2_pow(2, p2_pow(2, n)) + 1; }           // fermat (n<=4)
+  if id == 36 { return p2_isqrt(n); }                           // isqrt
+
+  // Geometry & Finance (37..41)
+  if id == 37 { return 314 * n * n / 100; }                     // circlearea
+  if id == 38 { return 44 * n / 7; }                            // circum
+  if id == 39 { return n * n * n / 1; }                         // cubevol
+  if id == 40 { return n * 18 / 100; }                          // tax18 (int)
+  if id == 41 { return n * 10 / 100; }                          // tip10 (int)
+
+  // Unit & Time Conversions matching examples/os/app_*.fg (42..59)
+  if id == 42 { return n / 43560; }                             // acres (sqft->acres)
+  if id == 43 { return n / 42; }                                // barrels (gal->bbl)
+  if id == 44 { return n / 12; }                                // dozens
+  if id == 45 { return n / 13; }                                // bakersdozen
+  if id == 46 { return n / 144; }                               // gross
+  if id == 47 { return n / 500; }                               // reams
+  if id == 48 { return n * 100; }                               // centuries (cent->yr)
+  if id == 49 { return n * 10; }                                // decades
+  if id == 50 { return n * 1000; }                              // millennia
+  if id == 51 { return n * 14; }                                // fortnights (fn->days)
+  if id == 52 { return n * 365; }                               // daysinyears
+  if id == 53 { return n * 24; }                                // hoursindays
+  if id == 54 { return n * 60; }                                // minutes
+  if id == 55 { return n * 3600; }                              // totalseconds
+  if id == 56 { return n * 12; }                                // agemonths
+  if id == 57 { return n * 16; }                                // ounces (lb->oz)
+  if id == 58 { return n * 5280; }                              // feet (mi->ft)
+  if id == 59 { return n * 1760; }                              // yards (mi->yd)
+  return 0;
+}
+
+fn main() -> int {
+  return 0;
+}

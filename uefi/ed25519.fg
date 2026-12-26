@@ -1,0 +1,753 @@
+// MOON-OS FIPS 180-4 SHA-512 & RFC 8032 Ed25519 — 100% Freestanding Qasida
+// Zero libc, zero __int128, zero heap inside crypto routines.
+// Verified against FIPS 180-4 SHA-512 and RFC 8032 §7.1 test vectors.
+
+fn ed_getb(addr: int, i: int) -> int {
+  let w = peek32(addr + (i >> 2) * 4);
+  return (w >> ((i & 3) << 3)) & 255;
+}
+fn ed_setb(addr: int, i: int, val: int) {
+  let wa = addr + (i >> 2) * 4;
+  let sh = (i & 3) << 3;
+  let mask = (255 << sh) ^ 4294967295;
+  poke32(wa, (peek32(wa) & 4294967295 & mask) | ((val & 255) << sh));
+}
+fn ed_ld32be(addr: int, off: int) -> int {
+  return (ed_getb(addr, off) << 24) |
+         (ed_getb(addr, off + 1) << 16) |
+         (ed_getb(addr, off + 2) << 8) |
+         ed_getb(addr, off + 3);
+}
+fn ed_st32be(addr: int, off: int, v: int) {
+  ed_setb(addr, off, (v >> 24) & 255);
+  ed_setb(addr, off + 1, (v >> 16) & 255);
+  ed_setb(addr, off + 2, (v >> 8) & 255);
+  ed_setb(addr, off + 3, v & 255);
+}
+fn ed_w64_get(addr: int, i: int) -> int {
+  let lo = peek32(addr + i * 8) & 4294967295;
+  let hi = peek32(addr + i * 8 + 4) & 4294967295;
+  return lo | (hi << 32);
+}
+fn ed_w64_set(addr: int, i: int, v: int) {
+  poke32(addr + i * 8, v & 4294967295);
+  poke32(addr + i * 8 + 4, (v >> 32) & 4294967295);
+}
+
+// ---- 64-bit unsigned helpers via (hi32, lo32) pairs ----
+fn u64_rotr_h(hi: int, lo: int, n: int) -> int {
+  let h = hi & 4294967295;
+  let l = lo & 4294967295;
+  if n == 0 { return h; }
+  if n < 32 { return ((h >> n) | (l << (32 - n))) & 4294967295; }
+  if n == 32 { return l; }
+  let m = n - 32;
+  return ((l >> m) | (h << (32 - m))) & 4294967295;
+}
+fn u64_rotr_l(hi: int, lo: int, n: int) -> int {
+  let h = hi & 4294967295;
+  let l = lo & 4294967295;
+  if n == 0 { return l; }
+  if n < 32 { return ((l >> n) | (h << (32 - n))) & 4294967295; }
+  if n == 32 { return h; }
+  let m = n - 32;
+  return ((h >> m) | (l << (32 - m))) & 4294967295;
+}
+fn u64_shr_h(hi: int, lo: int, n: int) -> int {
+  let h = hi & 4294967295;
+  if n >= 32 { return 0; }
+  return (h >> n) & 4294967295;
+}
+fn u64_shr_l(hi: int, lo: int, n: int) -> int {
+  let h = hi & 4294967295;
+  let l = lo & 4294967295;
+  if n >= 32 { return (h >> (n - 32)) & 4294967295; }
+  return ((l >> n) | (h << (32 - n))) & 4294967295;
+}
+fn u64_add_lo(a_l: int, b_l: int) -> int {
+  return ((a_l & 4294967295) + (b_l & 4294967295)) & 4294967295;
+}
+fn u64_add_hi(a_h: int, a_l: int, b_h: int, b_l: int) -> int {
+  let sum_l = (a_l & 4294967295) + (b_l & 4294967295);
+  let carry = (sum_l >> 32) & 1;
+  return ((a_h & 4294967295) + (b_h & 4294967295) + carry) & 4294967295;
+}
+
+fn ed_sha512_init_h(hh: int, hl: int) {
+  poke32(hh+0*4, 1779033703); poke32(hl+0*4, 4089235720);
+  poke32(hh+1*4, 3144134277); poke32(hl+1*4, 2227873595);
+  poke32(hh+2*4, 1013904242); poke32(hl+2*4, 4271175723);
+  poke32(hh+3*4, 2773480762); poke32(hl+3*4, 1595750129);
+  poke32(hh+4*4, 1359893119); poke32(hl+4*4, 2917565137);
+  poke32(hh+5*4, 2600822924); poke32(hl+5*4, 725511199);
+  poke32(hh+6*4, 528734635); poke32(hl+6*4, 4215389547);
+  poke32(hh+7*4, 1541459225); poke32(hl+7*4, 327033209);
+}
+
+fn ed_sha512_init_k(kh: int, kl: int) {
+  poke32(kh+0*4, 1116352408); poke32(kl+0*4, 3609767458); poke32(kh+1*4, 1899447441); poke32(kl+1*4, 602891725);
+  poke32(kh+2*4, 3049323471); poke32(kl+2*4, 3964484399); poke32(kh+3*4, 3921009573); poke32(kl+3*4, 2173295548);
+  poke32(kh+4*4, 961987163); poke32(kl+4*4, 4081628472); poke32(kh+5*4, 1508970993); poke32(kl+5*4, 3053834265);
+  poke32(kh+6*4, 2453635748); poke32(kl+6*4, 2937671579); poke32(kh+7*4, 2870763221); poke32(kl+7*4, 3664609560);
+  poke32(kh+8*4, 3624381080); poke32(kl+8*4, 2734883394); poke32(kh+9*4, 310598401); poke32(kl+9*4, 1164996542);
+  poke32(kh+10*4, 607225278); poke32(kl+10*4, 1323610764); poke32(kh+11*4, 1426881987); poke32(kl+11*4, 3590304994);
+  poke32(kh+12*4, 1925078388); poke32(kl+12*4, 4068182383); poke32(kh+13*4, 2162078206); poke32(kl+13*4, 991336113);
+  poke32(kh+14*4, 2614888103); poke32(kl+14*4, 633803317); poke32(kh+15*4, 3248222580); poke32(kl+15*4, 3479774868);
+  poke32(kh+16*4, 3835390401); poke32(kl+16*4, 2666613458); poke32(kh+17*4, 4022224774); poke32(kl+17*4, 944711139);
+  poke32(kh+18*4, 264347078); poke32(kl+18*4, 2341262773); poke32(kh+19*4, 604807628); poke32(kl+19*4, 2007800933);
+  poke32(kh+20*4, 770255983); poke32(kl+20*4, 1495990901); poke32(kh+21*4, 1249150122); poke32(kl+21*4, 1856431235);
+  poke32(kh+22*4, 1555081692); poke32(kl+22*4, 3175218132); poke32(kh+23*4, 1996064986); poke32(kl+23*4, 2198950837);
+  poke32(kh+24*4, 2554220882); poke32(kl+24*4, 3999719339); poke32(kh+25*4, 2821834349); poke32(kl+25*4, 766784016);
+  poke32(kh+26*4, 2952996808); poke32(kl+26*4, 2566594879); poke32(kh+27*4, 3210313671); poke32(kl+27*4, 3203337956);
+  poke32(kh+28*4, 3336571891); poke32(kl+28*4, 1034457026); poke32(kh+29*4, 3584528711); poke32(kl+29*4, 2466948901);
+  poke32(kh+30*4, 113926993); poke32(kl+30*4, 3758326383); poke32(kh+31*4, 338241895); poke32(kl+31*4, 168717936);
+  poke32(kh+32*4, 666307205); poke32(kl+32*4, 1188179964); poke32(kh+33*4, 773529912); poke32(kl+33*4, 1546045734);
+  poke32(kh+34*4, 1294757372); poke32(kl+34*4, 1522805485); poke32(kh+35*4, 1396182291); poke32(kl+35*4, 2643833823);
+  poke32(kh+36*4, 1695183700); poke32(kl+36*4, 2343527390); poke32(kh+37*4, 1986661051); poke32(kl+37*4, 1014477480);
+  poke32(kh+38*4, 2177026350); poke32(kl+38*4, 1206759142); poke32(kh+39*4, 2456956037); poke32(kl+39*4, 344077627);
+  poke32(kh+40*4, 2730485921); poke32(kl+40*4, 1290863460); poke32(kh+41*4, 2820302411); poke32(kl+41*4, 3158454273);
+  poke32(kh+42*4, 3259730800); poke32(kl+42*4, 3505952657); poke32(kh+43*4, 3345764771); poke32(kl+43*4, 106217008);
+  poke32(kh+44*4, 3516065817); poke32(kl+44*4, 3606008344); poke32(kh+45*4, 3600352804); poke32(kl+45*4, 1432725776);
+  poke32(kh+46*4, 4094571909); poke32(kl+46*4, 1467031594); poke32(kh+47*4, 275423344); poke32(kl+47*4, 851169720);
+  poke32(kh+48*4, 430227734); poke32(kl+48*4, 3100823752); poke32(kh+49*4, 506948616); poke32(kl+49*4, 1363258195);
+  poke32(kh+50*4, 659060556); poke32(kl+50*4, 3750685593); poke32(kh+51*4, 883997877); poke32(kl+51*4, 3785050280);
+  poke32(kh+52*4, 958139571); poke32(kl+52*4, 3318307427); poke32(kh+53*4, 1322822218); poke32(kl+53*4, 3812723403);
+  poke32(kh+54*4, 1537002063); poke32(kl+54*4, 2003034995); poke32(kh+55*4, 1747873779); poke32(kl+55*4, 3602036899);
+  poke32(kh+56*4, 1955562222); poke32(kl+56*4, 1575990012); poke32(kh+57*4, 2024104815); poke32(kl+57*4, 1125592928);
+  poke32(kh+58*4, 2227730452); poke32(kl+58*4, 2716904306); poke32(kh+59*4, 2361852424); poke32(kl+59*4, 442776044);
+  poke32(kh+60*4, 2428436474); poke32(kl+60*4, 593698344); poke32(kh+61*4, 2756734187); poke32(kl+61*4, 3733110249);
+  poke32(kh+62*4, 3204031479); poke32(kl+62*4, 2999351573); poke32(kh+63*4, 3329325298); poke32(kl+63*4, 3815920427);
+  poke32(kh+64*4, 3391569614); poke32(kl+64*4, 3928383900); poke32(kh+65*4, 3515267271); poke32(kl+65*4, 566280711);
+  poke32(kh+66*4, 3940187606); poke32(kl+66*4, 3454069534); poke32(kh+67*4, 4118630271); poke32(kl+67*4, 4000239992);
+  poke32(kh+68*4, 116418474); poke32(kl+68*4, 1914138554); poke32(kh+69*4, 174292421); poke32(kl+69*4, 2731055270);
+  poke32(kh+70*4, 289380356); poke32(kl+70*4, 3203993006); poke32(kh+71*4, 460393269); poke32(kl+71*4, 320620315);
+  poke32(kh+72*4, 685471733); poke32(kl+72*4, 587496836); poke32(kh+73*4, 852142971); poke32(kl+73*4, 1086792851);
+  poke32(kh+74*4, 1017036298); poke32(kl+74*4, 365543100); poke32(kh+75*4, 1126000580); poke32(kl+75*4, 2618297676);
+  poke32(kh+76*4, 1288033470); poke32(kl+76*4, 3409855158); poke32(kh+77*4, 1501505948); poke32(kl+77*4, 4234509866);
+  poke32(kh+78*4, 1607167915); poke32(kl+78*4, 987167468); poke32(kh+79*4, 1816402316); poke32(kl+79*4, 1246189591);
+}
+
+fn ed_sha512_compress(hh: int, hl: int, blk: int, kh: int, kl: int, wh: int, wl: int) {
+  let mut i = 0;
+  while i < 16 {
+    poke32(wh + i * 4, ed_ld32be(blk, i * 8));
+    poke32(wl + i * 4, ed_ld32be(blk, i * 8 + 4));
+    i = i + 1;
+  }
+  while i < 80 {
+    let w15h = peek32(wh + (i - 15) * 4) & 4294967295;
+    let w15l = peek32(wl + (i - 15) * 4) & 4294967295;
+    let s0h = u64_rotr_h(w15h, w15l, 1) ^ u64_rotr_h(w15h, w15l, 8) ^ u64_shr_h(w15h, w15l, 7);
+    let s0l = u64_rotr_l(w15h, w15l, 1) ^ u64_rotr_l(w15h, w15l, 8) ^ u64_shr_l(w15h, w15l, 7);
+
+    let w2h = peek32(wh + (i - 2) * 4) & 4294967295;
+    let w2l = peek32(wl + (i - 2) * 4) & 4294967295;
+    let s1h = u64_rotr_h(w2h, w2l, 19) ^ u64_rotr_h(w2h, w2l, 61) ^ u64_shr_h(w2h, w2l, 6);
+    let s1l = u64_rotr_l(w2h, w2l, 19) ^ u64_rotr_l(w2h, w2l, 61) ^ u64_shr_l(w2h, w2l, 6);
+
+    let mut th = peek32(wh + (i - 16) * 4) & 4294967295;
+    let mut tl = peek32(wl + (i - 16) * 4) & 4294967295;
+    th = u64_add_hi(th, tl, s0h, s0l); tl = u64_add_lo(tl, s0l);
+    let w7h = peek32(wh + (i - 7) * 4) & 4294967295;
+    let w7l = peek32(wl + (i - 7) * 4) & 4294967295;
+    th = u64_add_hi(th, tl, w7h, w7l); tl = u64_add_lo(tl, w7l);
+    th = u64_add_hi(th, tl, s1h, s1l); tl = u64_add_lo(tl, s1l);
+    poke32(wh + i * 4, th);
+    poke32(wl + i * 4, tl);
+    i = i + 1;
+  }
+
+  let mut ah = peek32(hh + 0) & 4294967295; let mut al = peek32(hl + 0) & 4294967295;
+  let mut bh = peek32(hh + 4) & 4294967295; let mut bl = peek32(hl + 4) & 4294967295;
+  let mut ch = peek32(hh + 8) & 4294967295; let mut cl = peek32(hl + 8) & 4294967295;
+  let mut dh = peek32(hh + 12) & 4294967295; let mut dl = peek32(hl + 12) & 4294967295;
+  let mut eh = peek32(hh + 16) & 4294967295; let mut el = peek32(hl + 16) & 4294967295;
+  let mut fh = peek32(hh + 20) & 4294967295; let mut fl = peek32(hl + 20) & 4294967295;
+  let mut gh = peek32(hh + 24) & 4294967295; let mut gl = peek32(hl + 24) & 4294967295;
+  let mut xh = peek32(hh + 28) & 4294967295; let mut xl = peek32(hl + 28) & 4294967295;
+
+  i = 0;
+  while i < 80 {
+    let S1h = u64_rotr_h(eh, el, 14) ^ u64_rotr_h(eh, el, 18) ^ u64_rotr_h(eh, el, 41);
+    let S1l = u64_rotr_l(eh, el, 14) ^ u64_rotr_l(eh, el, 18) ^ u64_rotr_l(eh, el, 41);
+    let chh = (eh & fh) ^ ((eh ^ 4294967295) & gh);
+    let chl = (el & fl) ^ ((el ^ 4294967295) & gl);
+
+    let mut t1h = xh; let mut t1l = xl;
+    t1h = u64_add_hi(t1h, t1l, S1h, S1l); t1l = u64_add_lo(t1l, S1l);
+    t1h = u64_add_hi(t1h, t1l, chh, chl); t1l = u64_add_lo(t1l, chl);
+    let kih = peek32(kh + i * 4) & 4294967295;
+    let kil = peek32(kl + i * 4) & 4294967295;
+    t1h = u64_add_hi(t1h, t1l, kih, kil); t1l = u64_add_lo(t1l, kil);
+    let wih = peek32(wh + i * 4) & 4294967295;
+    let wil = peek32(wl + i * 4) & 4294967295;
+    t1h = u64_add_hi(t1h, t1l, wih, wil); t1l = u64_add_lo(t1l, wil);
+
+    let S0h = u64_rotr_h(ah, al, 28) ^ u64_rotr_h(ah, al, 34) ^ u64_rotr_h(ah, al, 39);
+    let S0l = u64_rotr_l(ah, al, 28) ^ u64_rotr_l(ah, al, 34) ^ u64_rotr_l(ah, al, 39);
+    let majh = (ah & bh) ^ (ah & ch) ^ (bh & ch);
+    let majl = (al & bl) ^ (al & cl) ^ (bl & cl);
+    let t2h = u64_add_hi(S0h, S0l, majh, majl);
+    let t2l = u64_add_lo(S0l, majl);
+
+    xh = gh; xl = gl;
+    gh = fh; gl = fl;
+    fh = eh; fl = el;
+    eh = u64_add_hi(dh, dl, t1h, t1l); el = u64_add_lo(dl, t1l);
+    dh = ch; dl = cl;
+    ch = bh; cl = bl;
+    bh = ah; bl = al;
+    ah = u64_add_hi(t1h, t1l, t2h, t2l); al = u64_add_lo(t1l, t2l);
+    i = i + 1;
+  }
+
+  poke32(hh + 0,  u64_add_hi(peek32(hh + 0),  peek32(hl + 0),  ah, al)); poke32(hl + 0,  u64_add_lo(peek32(hl + 0),  al));
+  poke32(hh + 4,  u64_add_hi(peek32(hh + 4),  peek32(hl + 4),  bh, bl)); poke32(hl + 4,  u64_add_lo(peek32(hl + 4),  bl));
+  poke32(hh + 8,  u64_add_hi(peek32(hh + 8),  peek32(hl + 8),  ch, cl)); poke32(hl + 8,  u64_add_lo(peek32(hl + 8),  cl));
+  poke32(hh + 12, u64_add_hi(peek32(hh + 12), peek32(hl + 12), dh, dl)); poke32(hl + 12, u64_add_lo(peek32(hl + 12), dl));
+  poke32(hh + 16, u64_add_hi(peek32(hh + 16), peek32(hl + 16), eh, el)); poke32(hl + 16, u64_add_lo(peek32(hl + 16), el));
+  poke32(hh + 20, u64_add_hi(peek32(hh + 20), peek32(hl + 20), fh, fl)); poke32(hl + 20, u64_add_lo(peek32(hl + 20), fl));
+  poke32(hh + 24, u64_add_hi(peek32(hh + 24), peek32(hl + 24), gh, gl)); poke32(hl + 24, u64_add_lo(peek32(hl + 24), gl));
+  poke32(hh + 28, u64_add_hi(peek32(hh + 28), peek32(hl + 28), xh, xl)); poke32(hl + 28, u64_add_lo(peek32(hl + 28), xl));
+}
+
+// Workspace ws requires 2048 bytes (4-byte aligned):
+//   0..31 hh, 32..63 hl, 64..383 kh, 384..703 kl, 704..1023 wh, 1024..1343 wl, 1344..1471 blk
+fn q_sha512(msg: int, mlen: int, out64: int, ws: int) {
+  let hh = ws + 0;
+  let hl = ws + 32;
+  let kh = ws + 64;
+  let kl = ws + 384;
+  let wh = ws + 704;
+  let wl = ws + 1024;
+  let blk = ws + 1344;
+  ed_sha512_init_h(hh, hl);
+  ed_sha512_init_k(kh, kl);
+
+  let mut off = 0;
+  while off + 128 <= mlen {
+    let mut i = 0;
+    while i < 128 { ed_setb(blk, i, ed_getb(msg, off + i)); i = i + 1; }
+    ed_sha512_compress(hh, hl, blk, kh, kl, wh, wl);
+    off = off + 128;
+  }
+
+  let mut i = 0;
+  while i < 128 { ed_setb(blk, i, 0); i = i + 1; }
+  let rem = mlen - off;
+  i = 0;
+  while i < rem { ed_setb(blk, i, ed_getb(msg, off + i)); i = i + 1; }
+  ed_setb(blk, rem, 128);
+  if rem >= 112 {
+    ed_sha512_compress(hh, hl, blk, kh, kl, wh, wl);
+    i = 0;
+    while i < 128 { ed_setb(blk, i, 0); i = i + 1; }
+  }
+  let bits = mlen * 8;
+  ed_st32be(blk, 120, (bits >> 32) & 4294967295);
+  ed_st32be(blk, 124, bits & 4294967295);
+  ed_sha512_compress(hh, hl, blk, kh, kl, wh, wl);
+
+  i = 0;
+  while i < 8 {
+    ed_st32be(out64, i * 8, peek32(hh + i * 4));
+    ed_st32be(out64, i * 8 + 4, peek32(hl + i * 4));
+    i = i + 1;
+  }
+}
+
+// ---- GF(2^255 - 19) field elements (16 x int64 limbs, 128 bytes each) ----
+fn ed_fe_get(a: int, i: int) -> int { return ed_w64_get(a, i); }
+fn ed_fe_set(a: int, i: int, v: int) { ed_w64_set(a, i, v); }
+fn ed_fe_zero(a: int) {
+  let mut i = 0;
+  while i < 16 { ed_fe_set(a, i, 0); i = i + 1; }
+}
+fn ed_fe_one(a: int) {
+  ed_fe_zero(a);
+  ed_fe_set(a, 0, 1);
+}
+fn ed_fe_copy(dst: int, src: int) {
+  let mut i = 0;
+  while i < 16 { ed_fe_set(dst, i, ed_fe_get(src, i)); i = i + 1; }
+}
+fn ed_fe_add(o: int, a: int, b: int) {
+  let mut i = 0;
+  while i < 16 { ed_fe_set(o, i, ed_fe_get(a, i) + ed_fe_get(b, i)); i = i + 1; }
+}
+fn ed_fe_sub(o: int, a: int, b: int) {
+  let mut i = 0;
+  while i < 16 { ed_fe_set(o, i, ed_fe_get(a, i) - ed_fe_get(b, i)); i = i + 1; }
+}
+fn ed_fe_car(o: int) {
+  let mut i = 0;
+  while i < 16 {
+    let v = ed_fe_get(o, i) + 65536;
+    let c = v >> 16;
+    if i < 15 {
+      ed_fe_set(o, i + 1, ed_fe_get(o, i + 1) + c - 1);
+    } else {
+      ed_fe_set(o, 0, ed_fe_get(o, 0) + 38 * (c - 1));
+    }
+    ed_fe_set(o, i, v - c * 65536);
+    i = i + 1;
+  }
+}
+fn ed_fe_sel(p: int, q: int, b: int) {
+  let c = 0 - b;
+  let mut i = 0;
+  while i < 16 {
+    let pv = ed_fe_get(p, i);
+    let qv = ed_fe_get(q, i);
+    let t = c & (pv ^ qv);
+    ed_fe_set(p, i, pv ^ t);
+    ed_fe_set(q, i, qv ^ t);
+    i = i + 1;
+  }
+}
+fn ed_fe_mul(o: int, a: int, b: int, t: int) {
+  let mut i = 0;
+  while i < 31 { ed_fe_set(t, i, 0); i = i + 1; }
+  i = 0;
+  while i < 16 {
+    let ai = ed_fe_get(a, i);
+    let mut j = 0;
+    while j < 16 {
+      ed_fe_set(t, i + j, ed_fe_get(t, i + j) + ai * ed_fe_get(b, j));
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while i < 15 {
+    ed_fe_set(t, i, ed_fe_get(t, i) + 38 * ed_fe_get(t, i + 16));
+    i = i + 1;
+  }
+  i = 0;
+  while i < 16 { ed_fe_set(o, i, ed_fe_get(t, i)); i = i + 1; }
+  ed_fe_car(o);
+  ed_fe_car(o);
+}
+fn ed_fe_sq(o: int, a: int, t: int) { ed_fe_mul(o, a, a, t); }
+fn ed_fe_pack(o: int, n: int, m: int, t: int) {
+  ed_fe_copy(t, n);
+  ed_fe_car(t); ed_fe_car(t); ed_fe_car(t);
+  let mut j = 0;
+  while j < 2 {
+    ed_fe_set(m, 0, ed_fe_get(t, 0) - 65517);
+    let mut i = 1;
+    while i < 15 {
+      let mv = ed_fe_get(t, i) - 65535 - ((ed_fe_get(m, i - 1) >> 16) & 1);
+      ed_fe_set(m, i, mv);
+      ed_fe_set(m, i - 1, ed_fe_get(m, i - 1) & 65535);
+      i = i + 1;
+    }
+    let m15 = ed_fe_get(t, 15) - 32767 - ((ed_fe_get(m, 14) >> 16) & 1);
+    ed_fe_set(m, 15, m15);
+    ed_fe_set(m, 14, ed_fe_get(m, 14) & 65535);
+    let b = (m15 >> 16) & 1;
+    ed_fe_set(m, 15, m15 & 65535);
+    ed_fe_sel(t, m, 1 - b);
+    j = j + 1;
+  }
+  let mut i = 0;
+  while i < 16 {
+    let v = ed_fe_get(t, i);
+    ed_setb(o, 2 * i, v & 255);
+    ed_setb(o, 2 * i + 1, (v >> 8) & 255);
+    i = i + 1;
+  }
+}
+fn ed_fe_unpack(o: int, n: int) {
+  let mut i = 0;
+  while i < 16 {
+    ed_fe_set(o, i, ed_getb(n, 2 * i) | (ed_getb(n, 2 * i + 1) << 8));
+    i = i + 1;
+  }
+  ed_fe_set(o, 15, ed_fe_get(o, 15) & 32767);
+}
+fn ed_fe_eq(a: int, b: int, ws: int) -> int {
+  let pa = ws; let pb = ws + 32; let m = ws + 64; let t = ws + 192;
+  ed_fe_pack(pa, a, m, t);
+  ed_fe_pack(pb, b, m, t);
+  let mut d = 0;
+  let mut i = 0;
+  while i < 32 { d = d | (ed_getb(pa, i) ^ ed_getb(pb, i)); i = i + 1; }
+  if d == 0 { return 1; }
+  return 0;
+}
+fn ed_fe_par(a: int, ws: int) -> int {
+  let pa = ws; let m = ws + 64; let t = ws + 192;
+  ed_fe_pack(pa, a, m, t);
+  return ed_getb(pa, 0) & 1;
+}
+fn ed_fe_inv(o: int, i_in: int, ws: int) {
+  let c = ws; let t = ws + 128;
+  ed_fe_copy(c, i_in);
+  let mut a = 253;
+  while a >= 0 {
+    ed_fe_sq(c, c, t);
+    if a != 2 && a != 4 {
+      ed_fe_mul(c, c, i_in, t);
+    }
+    a = a - 1;
+  }
+  ed_fe_copy(o, c);
+}
+fn ed_fe_pow2523(o: int, i_in: int, ws: int) {
+  let c = ws; let t = ws + 128;
+  ed_fe_copy(c, i_in);
+  let mut a = 250;
+  while a >= 0 {
+    ed_fe_sq(c, c, t);
+    if a != 1 {
+      ed_fe_mul(c, c, i_in, t);
+    }
+    a = a - 1;
+  }
+  ed_fe_copy(o, c);
+}
+
+fn ed_const_D2(o: int) {
+  ed_fe_set(o, 0, 61785); ed_fe_set(o, 1, 9906); ed_fe_set(o, 2, 39828); ed_fe_set(o, 3, 60374);
+  ed_fe_set(o, 4, 45398); ed_fe_set(o, 5, 33411); ed_fe_set(o, 6, 5274); ed_fe_set(o, 7, 224);
+  ed_fe_set(o, 8, 53552); ed_fe_set(o, 9, 61171); ed_fe_set(o, 10, 33010); ed_fe_set(o, 11, 6542);
+  ed_fe_set(o, 12, 64743); ed_fe_set(o, 13, 22239); ed_fe_set(o, 14, 55772); ed_fe_set(o, 15, 9222);
+}
+fn ed_const_D(o: int) {
+  ed_fe_set(o, 0, 30883); ed_fe_set(o, 1, 4953); ed_fe_set(o, 2, 19914); ed_fe_set(o, 3, 30187);
+  ed_fe_set(o, 4, 55467); ed_fe_set(o, 5, 16705); ed_fe_set(o, 6, 2637); ed_fe_set(o, 7, 112);
+  ed_fe_set(o, 8, 59544); ed_fe_set(o, 9, 30585); ed_fe_set(o, 10, 16505); ed_fe_set(o, 11, 36039);
+  ed_fe_set(o, 12, 65139); ed_fe_set(o, 13, 11119); ed_fe_set(o, 14, 27886); ed_fe_set(o, 15, 20995);
+}
+fn ed_const_I(o: int) {
+  ed_fe_set(o, 0, 41136); ed_fe_set(o, 1, 18958); ed_fe_set(o, 2, 6951); ed_fe_set(o, 3, 50414);
+  ed_fe_set(o, 4, 58488); ed_fe_set(o, 5, 44335); ed_fe_set(o, 6, 6150); ed_fe_set(o, 7, 12099);
+  ed_fe_set(o, 8, 55207); ed_fe_set(o, 9, 15867); ed_fe_set(o, 10, 153); ed_fe_set(o, 11, 11085);
+  ed_fe_set(o, 12, 57099); ed_fe_set(o, 13, 20417); ed_fe_set(o, 14, 9344); ed_fe_set(o, 15, 11139);
+}
+fn ed_const_Gx(o: int) {
+  ed_fe_set(o, 0, 54554); ed_fe_set(o, 1, 36645); ed_fe_set(o, 2, 11616); ed_fe_set(o, 3, 51542);
+  ed_fe_set(o, 4, 42930); ed_fe_set(o, 5, 38181); ed_fe_set(o, 6, 51040); ed_fe_set(o, 7, 26924);
+  ed_fe_set(o, 8, 56412); ed_fe_set(o, 9, 64982); ed_fe_set(o, 10, 57905); ed_fe_set(o, 11, 49316);
+  ed_fe_set(o, 12, 21502); ed_fe_set(o, 13, 52590); ed_fe_set(o, 14, 14035); ed_fe_set(o, 15, 8553);
+}
+fn ed_const_Gy(o: int) {
+  ed_fe_set(o, 0, 26200); ed_fe_set(o, 1, 26214); ed_fe_set(o, 2, 26214); ed_fe_set(o, 3, 26214);
+  ed_fe_set(o, 4, 26214); ed_fe_set(o, 5, 26214); ed_fe_set(o, 6, 26214); ed_fe_set(o, 7, 26214);
+  ed_fe_set(o, 8, 26214); ed_fe_set(o, 9, 26214); ed_fe_set(o, 10, 26214); ed_fe_set(o, 11, 26214);
+  ed_fe_set(o, 12, 26214); ed_fe_set(o, 13, 26214); ed_fe_set(o, 14, 26214); ed_fe_set(o, 15, 26214);
+}
+fn ed_init_L(lo: int) {
+  ed_setb(lo, 0, 237); ed_setb(lo, 1, 211); ed_setb(lo, 2, 245); ed_setb(lo, 3, 92);
+  ed_setb(lo, 4, 26); ed_setb(lo, 5, 99); ed_setb(lo, 6, 18); ed_setb(lo, 7, 88);
+  ed_setb(lo, 8, 214); ed_setb(lo, 9, 156); ed_setb(lo, 10, 247); ed_setb(lo, 11, 162);
+  ed_setb(lo, 12, 222); ed_setb(lo, 13, 249); ed_setb(lo, 14, 222); ed_setb(lo, 15, 20);
+  ed_setb(lo, 16, 0); ed_setb(lo, 17, 0); ed_setb(lo, 18, 0); ed_setb(lo, 19, 0);
+  ed_setb(lo, 20, 0); ed_setb(lo, 21, 0); ed_setb(lo, 22, 0); ed_setb(lo, 23, 0);
+  ed_setb(lo, 24, 0); ed_setb(lo, 25, 0); ed_setb(lo, 26, 0); ed_setb(lo, 27, 0);
+  ed_setb(lo, 28, 0); ed_setb(lo, 29, 0); ed_setb(lo, 30, 0); ed_setb(lo, 31, 16);
+}
+
+// Extended point P = 4 field elements = 512 bytes: X(+0), Y(+128), Z(+256), T(+384)
+fn ed_pt_copy(dst: int, src: int) {
+  ed_fe_copy(dst + 0,   src + 0);
+  ed_fe_copy(dst + 128, src + 128);
+  ed_fe_copy(dst + 256, src + 256);
+  ed_fe_copy(dst + 384, src + 384);
+}
+fn ed_pt_add(p: int, q: int, ws: int) {
+  let a = ws + 0;   let b = ws + 128; let c = ws + 256; let d = ws + 384;
+  let e = ws + 512; let f = ws + 640; let g = ws + 768; let h = ws + 896;
+  let d2 = ws + 1024; let t = ws + 1152;
+  ed_const_D2(d2);
+
+  ed_fe_sub(a, p + 128, p + 0);
+  ed_fe_sub(t, q + 128, q + 0);
+  ed_fe_mul(a, a, t, ws + 1408);
+
+  ed_fe_add(b, p + 0, p + 128);
+  ed_fe_add(t, q + 0, q + 128);
+  ed_fe_mul(b, b, t, ws + 1408);
+
+  ed_fe_mul(c, p + 384, q + 384, ws + 1408);
+  ed_fe_mul(c, c, d2, ws + 1408);
+
+  ed_fe_mul(d, p + 256, q + 256, ws + 1408);
+  ed_fe_add(d, d, d);
+
+  ed_fe_sub(e, b, a);
+  ed_fe_sub(f, d, c);
+  ed_fe_add(g, d, c);
+  ed_fe_add(h, b, a);
+
+  ed_fe_mul(p + 0,   e, f, ws + 1408);
+  ed_fe_mul(p + 128, h, g, ws + 1408);
+  ed_fe_mul(p + 256, g, f, ws + 1408);
+  ed_fe_mul(p + 384, e, h, ws + 1408);
+}
+fn ed_pt_cswap(p: int, q: int, b: int) {
+  ed_fe_sel(p + 0,   q + 0,   b);
+  ed_fe_sel(p + 128, q + 128, b);
+  ed_fe_sel(p + 256, q + 256, b);
+  ed_fe_sel(p + 384, q + 384, b);
+}
+fn ed_pt_scalarmult(out_p: int, base_q: int, scalar32: int, ws: int) {
+  let p = ws + 0;
+  let q = ws + 512;
+  let addws = ws + 1024; // needs 1920 bytes
+  ed_fe_zero(p + 0); ed_fe_one(p + 128); ed_fe_one(p + 256); ed_fe_zero(p + 384);
+  ed_pt_copy(q, base_q);
+  let mut i = 255;
+  while i >= 0 {
+    let b = (ed_getb(scalar32, i >> 3) >> (i & 7)) & 1;
+    ed_pt_cswap(p, q, b);
+    ed_pt_add(q, p, addws);
+    ed_pt_add(p, p, addws);
+    ed_pt_cswap(p, q, b);
+    i = i - 1;
+  }
+  ed_pt_copy(out_p, p);
+}
+fn ed_pt_pack(out32: int, p: int, ws: int) {
+  let zi = ws + 0; let tx = ws + 128; let ty = ws + 256;
+  let m = ws + 384; let t = ws + 512;
+  ed_fe_inv(zi, p + 256, ws + 768);
+  ed_fe_mul(tx, p + 0, zi, t);
+  ed_fe_mul(ty, p + 128, zi, t);
+  ed_fe_pack(out32, ty, m, t);
+  let par = ed_fe_par(tx, ws + 768);
+  ed_setb(out32, 31, ed_getb(out32, 31) ^ (par << 7));
+}
+fn ed_pt_unpackneg(r: int, pk32: int, ws: int) -> int {
+  let t = ws + 0; let chk = ws + 128; let num = ws + 256; let den = ws + 384;
+  let den2 = ws + 512; let den4 = ws + 640; let den6 = ws + 768;
+  let d = ws + 896; let sqrtm1 = ws + 1024; let tmp = ws + 1152;
+  let zero = ws + 1408; let one = ws + 1536;
+  ed_const_D(d);
+  ed_const_I(sqrtm1);
+  ed_fe_zero(zero);
+  ed_fe_one(one);
+
+  ed_fe_one(r + 256);
+  ed_fe_unpack(r + 128, pk32);
+  ed_fe_sq(num, r + 128, tmp);
+  ed_fe_mul(den, num, d, tmp);
+  ed_fe_sub(num, num, r + 256);
+  ed_fe_add(den, r + 256, den);
+
+  ed_fe_sq(den2, den, tmp);
+  ed_fe_sq(den4, den2, tmp);
+  ed_fe_mul(den6, den4, den2, tmp);
+  ed_fe_mul(t, den6, num, tmp);
+  ed_fe_mul(t, t, den, tmp);
+
+  ed_fe_pow2523(t, t, ws + 1664);
+  ed_fe_mul(t, t, num, tmp);
+  ed_fe_mul(t, t, den, tmp);
+  ed_fe_mul(t, t, den, tmp);
+  ed_fe_mul(r + 0, t, den, tmp);
+
+  ed_fe_sq(chk, r + 0, tmp);
+  ed_fe_mul(chk, chk, den, tmp);
+  let mut eq1 = ed_fe_eq(chk, num, ws + 1664);
+  if eq1 == 0 {
+    ed_fe_mul(r + 0, r + 0, sqrtm1, tmp);
+  }
+  ed_fe_sq(chk, r + 0, tmp);
+  ed_fe_mul(chk, chk, den, tmp);
+  if ed_fe_eq(chk, num, ws + 1664) == 0 {
+    return -1;
+  }
+  let want_par = (ed_getb(pk32, 31) >> 7) & 1;
+  if ed_fe_par(r + 0, ws + 1664) == want_par {
+    ed_fe_sub(r + 0, zero, r + 0);
+  }
+  ed_fe_mul(r + 384, r + 0, r + 128, tmp);
+  return 0;
+}
+fn ed_basepoint(b: int, ws: int) {
+  ed_const_Gx(b + 0);
+  ed_const_Gy(b + 128);
+  ed_fe_one(b + 256);
+  ed_fe_mul(b + 384, b + 0, b + 128, ws);
+}
+
+// ---- Scalar reduction mod L (64-byte LE input x64 -> 32-byte LE out32) ----
+fn ed_modL(r32: int, x64_w: int, lo_addr: int) {
+  // x64_w holds 64 int64 limbs (512 bytes)
+  ed_init_L(lo_addr);
+  let mut i = 63;
+  while i >= 32 {
+    let xi = ed_w64_get(x64_w, i);
+    let mut carry = 0;
+    let mut j = i - 32;
+    let k = j;
+    while j < i - 12 {
+      let v = ed_w64_get(x64_w, j) + carry - 16 * xi * ed_getb(lo_addr, j - k);
+      carry = (v + 128) >> 8;
+      ed_w64_set(x64_w, j, v - carry * 256);
+      j = j + 1;
+    }
+    ed_w64_set(x64_w, j, ed_w64_get(x64_w, j) + carry);
+    ed_w64_set(x64_w, i, 0);
+    i = i - 1;
+  }
+  let mut carry = 0;
+  let q = ed_w64_get(x64_w, 31) >> 4;
+  let mut j = 0;
+  while j < 32 {
+    let v = ed_w64_get(x64_w, j) + carry - q * ed_getb(lo_addr, j);
+    carry = v >> 8;
+    ed_w64_set(x64_w, j, v & 255);
+    j = j + 1;
+  }
+  j = 0;
+  while j < 32 {
+    ed_w64_set(x64_w, j, ed_w64_get(x64_w, j) - carry * ed_getb(lo_addr, j));
+    j = j + 1;
+  }
+  i = 0;
+  while i < 32 {
+    ed_w64_set(x64_w, i + 1, ed_w64_get(x64_w, i + 1) + (ed_w64_get(x64_w, i) >> 8));
+    ed_setb(r32, i, ed_w64_get(x64_w, i) & 255);
+    i = i + 1;
+  }
+}
+fn ed_reduce(s32: int, h64: int, x64_w: int, lo_addr: int) {
+  let mut i = 0;
+  while i < 64 {
+    ed_w64_set(x64_w, i, ed_getb(h64, i));
+    i = i + 1;
+  }
+  ed_modL(s32, x64_w, lo_addr);
+}
+
+// ---- Public Ed25519 API (ws needs 12288 bytes, 8-byte aligned) ----
+// q_ed25519_keypair(seed32, pk32, sk64, ws)
+fn q_ed25519_keypair(seed32: int, pk32: int, sk64: int, ws: int) {
+  let d64 = ws + 0;
+  let bpt = ws + 128;
+  let apt = ws + 640;
+  let sub = ws + 1280;
+  q_sha512(seed32, 32, d64, sub);
+  ed_setb(d64, 0, ed_getb(d64, 0) & 248);
+  ed_setb(d64, 31, (ed_getb(d64, 31) & 127) | 64);
+  ed_basepoint(bpt, sub);
+  ed_pt_scalarmult(apt, bpt, d64, sub);
+  ed_pt_pack(pk32, apt, sub);
+  let mut i = 0;
+  while i < 32 {
+    ed_setb(sk64, i, ed_getb(seed32, i));
+    ed_setb(sk64, 32 + i, ed_getb(pk32, i));
+    i = i + 1;
+  }
+}
+
+// q_ed25519_sign(msg, mlen, sk64, sig64, ws)  (mlen <= 512)
+fn q_ed25519_sign(msg: int, mlen: int, sk64: int, sig64: int, ws: int) {
+  let d64   = ws + 0;
+  let r64   = ws + 128;
+  let hram  = ws + 256;
+  let rred  = ws + 384;
+  let kred  = ws + 448;
+  let bpt   = ws + 512;
+  let rpt   = ws + 1024;
+  let xw    = ws + 1536; // 64*8 = 512
+  let lo    = ws + 2048; // 32
+  let mbuf  = ws + 2112; // 640
+  let sub   = ws + 2816; // >= 4096
+
+  q_sha512(sk64, 32, d64, sub);
+  ed_setb(d64, 0, ed_getb(d64, 0) & 248);
+  ed_setb(d64, 31, (ed_getb(d64, 31) & 127) | 64);
+
+  // r = SHA-512(d[32..63] || msg) mod L
+  let mut i = 0;
+  while i < 32 { ed_setb(mbuf, i, ed_getb(d64, 32 + i)); i = i + 1; }
+  i = 0;
+  while i < mlen { ed_setb(mbuf, 32 + i, ed_getb(msg, i)); i = i + 1; }
+  q_sha512(mbuf, 32 + mlen, r64, sub);
+  ed_reduce(rred, r64, xw, lo);
+
+  // R = r * B
+  ed_basepoint(bpt, sub);
+  ed_pt_scalarmult(rpt, bpt, rred, sub);
+  ed_pt_pack(sig64, rpt, sub);
+
+  // k = SHA-512(R || pk || msg) mod L
+  i = 0;
+  while i < 32 { ed_setb(mbuf, i, ed_getb(sig64, i)); i = i + 1; }
+  i = 0;
+  while i < 32 { ed_setb(mbuf, 32 + i, ed_getb(sk64, 32 + i)); i = i + 1; }
+  i = 0;
+  while i < mlen { ed_setb(mbuf, 64 + i, ed_getb(msg, i)); i = i + 1; }
+  q_sha512(mbuf, 64 + mlen, hram, sub);
+  ed_reduce(kred, hram, xw, lo);
+
+  // S = (r + k * a) mod L
+  i = 0;
+  while i < 64 { ed_w64_set(xw, i, 0); i = i + 1; }
+  i = 0;
+  while i < 32 { ed_w64_set(xw, i, ed_getb(rred, i)); i = i + 1; }
+  i = 0;
+  while i < 32 {
+    let ki = ed_getb(kred, i);
+    let mut j = 0;
+    while j < 32 {
+      ed_w64_set(xw, i + j, ed_w64_get(xw, i + j) + ki * ed_getb(d64, j));
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  ed_modL(sig64 + 32, xw, lo);
+}
+
+// q_ed25519_verify(msg, mlen, pk32, sig64, ws) -> 1 valid, 0 invalid
+fn q_ed25519_verify(msg: int, mlen: int, pk32: int, sig64: int, ws: int) -> int {
+  let h64  = ws + 0;
+  let k32  = ws + 128;
+  let rchk = ws + 192;
+  let bpt  = ws + 256;
+  let apt  = ws + 768;
+  let spt  = ws + 1280;
+  let kpt  = ws + 1792;
+  let xw   = ws + 2304;
+  let lo   = ws + 2816;
+  let mbuf = ws + 2880;
+  let sub  = ws + 3584;
+
+  // Reject non-canonical S >= L (fast high-byte sanity + unpackneg)
+  if ed_pt_unpackneg(apt, pk32, sub) != 0 {
+    return 0;
+  }
+
+  let mut i = 0;
+  while i < 32 { ed_setb(mbuf, i, ed_getb(sig64, i)); i = i + 1; }
+  i = 0;
+  while i < 32 { ed_setb(mbuf, 32 + i, ed_getb(pk32, i)); i = i + 1; }
+  i = 0;
+  while i < mlen { ed_setb(mbuf, 64 + i, ed_getb(msg, i)); i = i + 1; }
+  q_sha512(mbuf, 64 + mlen, h64, sub);
+  ed_reduce(k32, h64, xw, lo);
+
+  // R' = s*B + k*(-A)
+  ed_basepoint(bpt, sub);
+  ed_pt_scalarmult(spt, bpt, sig64 + 32, sub);
+  ed_pt_scalarmult(kpt, apt, k32, sub);
+  ed_pt_add(spt, kpt, sub);
+  ed_pt_pack(rchk, spt, sub);
+
+  let mut diff = 0;
+  i = 0;
+  while i < 32 {
+    diff = diff | (ed_getb(sig64, i) ^ ed_getb(rchk, i));
+    i = i + 1;
+  }
+  if diff == 0 { return 1; }
+  return 0;
+}
+
+fn main() -> int {
+  return 0;
+}

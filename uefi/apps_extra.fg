@@ -1,0 +1,218 @@
+// MOON-OS Extra Native OS Apps Pack — 100% Freestanding Qasida
+// Ports 40 pure-integer apps from examples/os/app_*.fg (total: 24 + 40 = 64 native apps).
+
+fn ax_binom(n: int, k: int) -> int {
+  if k < 0 || k > n { return 0; }
+  let mut r = 1;
+  let mut i = 1;
+  while i <= k {
+    r = r * (n - k + i) / i;
+    i = i + 1;
+  }
+  return r;
+}
+
+fn ax_pow(b: int, e: int) -> int {
+  let mut r = 1;
+  let mut i = 0;
+  while i < e { r = r * b; i = i + 1; }
+  return r;
+}
+
+fn ax_bell(n: int) -> int {
+  if n <= 0 { return 1; }
+  if n > 12 { return ax_bell(12); }
+  let mut total = 0;
+  let mut k = 0;
+  while k < n {
+    total = total + ax_binom(n - 1, k) * ax_bell(k);
+    k = k + 1;
+  }
+  return total;
+}
+
+fn ax_jacobsthal(n: int) -> int {
+  let mut a = 0; let mut b = 1; let mut i = 0;
+  while i < n { let t = b + 2 * a; a = b; b = t; i = i + 1; }
+  return a;
+}
+
+fn ax_padovan(n: int) -> int {
+  let mut a = 1; let mut b = 1; let mut c = 1; let mut i = 0;
+  while i < n { let t = a + b; a = b; b = c; c = t; i = i + 1; }
+  return a;
+}
+
+fn ax_perrin(n: int) -> int {
+  if n == 0 { return 3; }
+  if n == 1 { return 0; }
+  if n == 2 { return 2; }
+  let mut a = 3; let mut b = 0; let mut c = 2; let mut i = 3;
+  while i <= n { let t = a + b; a = b; b = c; c = t; i = i + 1; }
+  return c;
+}
+
+fn ax_leonardo(n: int) -> int {
+  if n <= 1 { return 1; }
+  let mut a = 1; let mut b = 1; let mut i = 2;
+  while i <= n { let t = a + b + 1; a = b; b = t; i = i + 1; }
+  return b;
+}
+
+fn ax_doublefact(n: int) -> int {
+  let mut r = 1; let mut i = n;
+  while i > 1 { r = r * i; i = i - 2; }
+  return r;
+}
+
+fn ax_derangement(n: int) -> int {
+  if n == 0 { return 1; }
+  if n == 1 { return 0; }
+  let mut a = 1; let mut b = 0; let mut i = 2;
+  while i <= n { let t = (i - 1) * (a + b); a = b; b = t; i = i + 1; }
+  return b;
+}
+
+fn ax_digitcount(n: int) -> int {
+  let mut x = n; if x < 0 { x = 0 - x; }
+  if x == 0 { return 1; }
+  let mut c = 0;
+  while x > 0 { c = c + 1; x = x / 10; }
+  return c;
+}
+
+fn ax_proddigits(n: int) -> int {
+  let mut x = n; if x < 0 { x = 0 - x; }
+  if x == 0 { return 0; }
+  let mut p = 1;
+  while x > 0 { p = p * (x % 10); x = x / 10; }
+  return p;
+}
+
+fn ax_armstrong(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut x = n; let mut s = 0;
+  while x > 0 { let d = x % 10; s = s + d * d * d; x = x / 10; }
+  if s == n { return 1; }
+  return 0;
+}
+
+fn ax_neon(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut sq = n * n; let mut s = 0;
+  while sq > 0 { s = s + (sq % 10); sq = sq / 10; }
+  if s == n { return 1; }
+  return 0;
+}
+
+fn ax_automorphic(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut sq = n * n; let mut x = n;
+  while x > 0 {
+    if (sq % 10) != (x % 10) { return 0; }
+    sq = sq / 10; x = x / 10;
+  }
+  return 1;
+}
+
+fn ax_disarium(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut cnt = ax_digitcount(n);
+  let mut x = n; let mut s = 0;
+  while x > 0 {
+    s = s + ax_pow(x % 10, cnt);
+    cnt = cnt - 1;
+    x = x / 10;
+  }
+  if s == n { return 1; }
+  return 0;
+}
+
+fn ax_aliquot(n: int) -> int {
+  if n <= 1 { return 0; }
+  let mut s = 1; let mut d = 2;
+  while d * d <= n {
+    if n % d == 0 {
+      s = s + d;
+      if d * d != n { s = s + n / d; }
+    }
+    d = d + 1;
+  }
+  return s;
+}
+
+fn ax_luhn(n: int) -> int {
+  let mut x = n; if x < 0 { x = 0 - x; }
+  let mut s = 0; let mut pos = 0;
+  while x > 0 {
+    let mut d = x % 10;
+    if (pos & 1) == 1 {
+      d = d * 2;
+      if d > 9 { d = d - 9; }
+    }
+    s = s + d;
+    pos = pos + 1;
+    x = x / 10;
+  }
+  if s % 10 == 0 { return 1; }
+  return 0;
+}
+
+fn ax_motzkin(n: int) -> int {
+  if n <= 1 { return 1; }
+  let mut m0 = 1; let mut m1 = 1; let mut i = 2;
+  while i <= n {
+    let t = ((2 * i + 1) * m1 + (3 * i - 3) * m0) / (i + 2);
+    m0 = m1; m1 = t; i = i + 1;
+  }
+  return m1;
+}
+
+// Unified dispatcher for 40 native Qasida apps (id = 0..39)
+fn q_app_extra(id: int, n: int) -> int {
+  if id == 0  { return ax_bell(n); }
+  if id == 1  { return n * (2 * n - 1); }                       // hexagonal
+  if id == 2  { return n * (5 * n - 3) / 2; }                   // heptagonal
+  if id == 3  { return n * (3 * n - 2); }                       // octagonal
+  if id == 4  { return n * (7 * n - 5) / 2; }                   // nonagonal
+  if id == 5  { return n * (4 * n - 3); }                       // decagonal
+  if id == 6  { return ax_jacobsthal(n); }
+  if id == 7  { return ax_padovan(n); }
+  if id == 8  { return ax_perrin(n); }
+  if id == 9  { return ax_leonardo(n); }
+  if id == 10 { return n * (n + 1); }                           // pronic
+  if id == 11 { return n * (n + 1) / 2 + 1; }                   // lazycaterer
+  if id == 12 { return (n * n * n + 5 * n + 6) / 6; }           // cakenumber
+  if id == 13 { return n * (n + 1) * (n + 2) / 6; }             // tetrahedral
+  if id == 14 { return n * (n + 1) * (2 * n + 1) / 6; }         // squarepyramidal
+  if id == 15 { return n * (2 * n * n + 1) / 3; }               // octahedral
+  if id == 16 { return 6 * n * (n - 1) + 1; }                   // starnumber
+  if id == 17 { return ax_binom(2 * n, n); }                    // centralbinomial
+  if id == 18 { return 3 * n * (n - 1) / 2 + 1; }               // centeredtriangular
+  if id == 19 { return 3 * n * (n - 1) + 1; }                   // centeredhexagonal
+  if id == 20 { return n * (n + 1) * (2 * n + 1) / 6; }         // sumsquares
+  if id == 21 { let t = n * (n + 1) / 2; return t * t; }        // sumcubes
+  if id == 22 { return n * (n + 1) / 2; }                       // sumn
+  if id == 23 { return ax_doublefact(n); }
+  if id == 24 { return ax_derangement(n); }
+  if id == 25 { return ax_derangement(n); }                      // subfactorial
+  if id == 26 { return ax_digitcount(n); }
+  if id == 27 { return ax_proddigits(n); }
+  if id == 28 { return ax_armstrong(n); }
+  if id == 29 { return ax_neon(n); }
+  if id == 30 { return ax_automorphic(n); }
+  if id == 31 { return ax_disarium(n); }
+  if id == 32 { return ax_aliquot(n); }
+  if id == 33 { return ax_luhn(n); }
+  if id == 34 { return (n - 32) * 5 / 9; }                      // celsius (F->C)
+  if id == 35 { return n * 9 / 5 + 32; }                        // fahr (C->F)
+  if id == 36 { return n * 621 / 1000; }                        // km2miles (int approx)
+  if id == 37 { return n * (2 * n * n + 1) / 3; }               // cuboctahedral
+  if id == 38 { return n * (2 * n * n - 1); }                   // stellaoctangula
+  if id == 39 { return ax_motzkin(n); }
+  return 0;
+}
+
+fn main() -> int {
+  return 0;
+}

@@ -1,0 +1,673 @@
+// MOON-OS BitChat — Offline Encrypted Mesh Protocol in 100% Freestanding Qasida
+//
+// Implements:
+//   - ChaCha20 (RFC 8439) stream cipher
+//   - Poly1305 (RFC 8439) one-time authenticator (5 x 26-bit limbs, no __int128)
+//   - ChaCha20-Poly1305 AEAD (RFC 8439) with constant-time tag verify
+//   - X25519 (RFC 7748) Curve25519 ECDH (16 x 16-bit TweetNaCl-style limbs)
+//   - BitChat binary mesh packet format (30-byte header + ciphertext + 16B tag)
+//   - Offline multi-hop blind relay with TTL decrement + 32-entry dedup cache
+//
+// All buffers passed to bc_* MUST be 4-byte aligned (uses peek32/poke32 only).
+// Zero libc, zero heap inside crypto routines (caller supplies scratch `ws`).
+
+fn bc_getb(addr: int, i: int) -> int {
+  let w = peek32(addr + (i >> 2) * 4);
+  let sh = (i & 3) << 3;
+  return (w >> sh) & 255;
+}
+
+fn bc_setb(addr: int, i: int, val: int) {
+  let wa = addr + (i >> 2) * 4;
+  let sh = (i & 3) << 3;
+  let mask = (255 << sh) ^ 4294967295;
+  let cur = peek32(wa) & 4294967295;
+  poke32(wa, (cur & mask) | ((val & 255) << sh));
+}
+
+fn bc_load32le(addr: int, off: int) -> int {
+  return bc_getb(addr, off) |
+         (bc_getb(addr, off + 1) << 8) |
+         (bc_getb(addr, off + 2) << 16) |
+         (bc_getb(addr, off + 3) << 24);
+}
+
+fn bc_store32le(addr: int, off: int, v: int) {
+  bc_setb(addr, off, v & 255);
+  bc_setb(addr, off + 1, (v >> 8) & 255);
+  bc_setb(addr, off + 2, (v >> 16) & 255);
+  bc_setb(addr, off + 3, (v >> 24) & 255);
+}
+
+fn bc_store64le(addr: int, off: int, v: int) {
+  bc_store32le(addr, off, v & 4294967295);
+  bc_store32le(addr, off + 4, (v >> 32) & 4294967295);
+}
+
+fn bc_rotl32(x: int, n: int) -> int {
+  let u = x & 4294967295;
+  return ((u << n) | (u >> (32 - n))) & 4294967295;
+}
+
+fn bc_qr(st: int, a: int, b: int, c: int, d: int) {
+  let mut va = peek32(st + a * 4) & 4294967295;
+  let mut vb = peek32(st + b * 4) & 4294967295;
+  let mut vc = peek32(st + c * 4) & 4294967295;
+  let mut vd = peek32(st + d * 4) & 4294967295;
+  va = (va + vb) & 4294967295; vd = bc_rotl32(vd ^ va, 16);
+  vc = (vc + vd) & 4294967295; vb = bc_rotl32(vb ^ vc, 12);
+  va = (va + vb) & 4294967295; vd = bc_rotl32(vd ^ va, 8);
+  vc = (vc + vd) & 4294967295; vb = bc_rotl32(vb ^ vc, 7);
+  poke32(st + a * 4, va);
+  poke32(st + b * 4, vb);
+  poke32(st + c * 4, vc);
+  poke32(st + d * 4, vd);
+}
+
+// ---- ChaCha20 (RFC 8439) ----
+// ws needs 128 bytes (state 0..63, work 64..127)
+fn q_chacha20_block(key: int, counter: int, nonce: int, out64: int, ws: int) {
+  let st = ws;
+  let wk = ws + 64;
+  poke32(st + 0,  1634760805); // "expa"
+  poke32(st + 4,  857760878);  // "nd 3"
+  poke32(st + 8,  2036477234); // "2-by"
+  poke32(st + 12, 1797285236); // "te k"
+  let mut i = 0;
+  while i < 8 {
+    poke32(st + 16 + i * 4, bc_load32le(key, i * 4));
+    i = i + 1;
+  }
+  poke32(st + 48, counter & 4294967295);
+  poke32(st + 52, bc_load32le(nonce, 0));
+  poke32(st + 56, bc_load32le(nonce, 4));
+  poke32(st + 60, bc_load32le(nonce, 8));
+
+  i = 0;
+  while i < 16 {
+    poke32(wk + i * 4, peek32(st + i * 4));
+    i = i + 1;
+  }
+  let mut r = 0;
+  while r < 10 {
+    bc_qr(wk, 0, 4, 8,  12);
+    bc_qr(wk, 1, 5, 9,  13);
+    bc_qr(wk, 2, 6, 10, 14);
+    bc_qr(wk, 3, 7, 11, 15);
+    bc_qr(wk, 0, 5, 10, 15);
+    bc_qr(wk, 1, 6, 11, 12);
+    bc_qr(wk, 2, 7, 8,  13);
+    bc_qr(wk, 3, 4, 9,  14);
+    r = r + 1;
+  }
+  i = 0;
+  while i < 16 {
+    let sum = ((peek32(wk + i * 4) & 4294967295) + (peek32(st + i * 4) & 4294967295)) & 4294967295;
+    bc_store32le(out64, i * 4, sum);
+    i = i + 1;
+  }
+}
+
+// ws needs 192 bytes (128 for block + 64 for keystream)
+fn q_chacha20_xor(key: int, counter: int, nonce: int, inp: int, outp: int, nbytes: int, ws: int) {
+  let ks = ws + 128;
+  let mut ctr = counter;
+  let mut off = 0;
+  while off < nbytes {
+    q_chacha20_block(key, ctr, nonce, ks, ws);
+    let mut rem = nbytes - off;
+    if rem > 64 { rem = 64; }
+    let mut j = 0;
+    while j < rem {
+      bc_setb(outp, off + j, bc_getb(inp, off + j) ^ bc_getb(ks, j));
+      j = j + 1;
+    }
+    off = off + 64;
+    ctr = (ctr + 1) & 4294967295;
+  }
+}
+
+// ---- Poly1305 (RFC 8439) — 5 x 26-bit limbs, pure signed 64-bit math ----
+// Helper: store/load 64-bit integer into ws as 2 x 32-bit words
+fn bc_w64_set(addr: int, idx: int, val: int) {
+  poke32(addr + idx * 8, val & 4294967295);
+  poke32(addr + idx * 8 + 4, (val >> 32) & 4294967295);
+}
+fn bc_w64_get(addr: int, idx: int) -> int {
+  let lo = peek32(addr + idx * 8) & 4294967295;
+  let hi = peek32(addr + idx * 8 + 4) & 4294967295;
+  return lo | (hi << 32);
+}
+
+// ws needs 64 bytes (block scratch 0..19)
+fn q_poly1305_mac(key32: int, msg: int, mlen: int, tag16: int, ws: int) {
+  // r clamped (RFC 8439 §2.5)
+  let t0 = bc_load32le(key32, 0) & 268435455;
+  let t1 = bc_load32le(key32, 4) & 268435452;
+  let t2 = bc_load32le(key32, 8) & 268435452;
+  let t3 = bc_load32le(key32, 12) & 268435452;
+
+  let r0 = t0 & 67108863;
+  let r1 = ((t0 >> 26) | (t1 << 6)) & 67108611; // mask bits
+  let r2 = ((t1 >> 20) | (t2 << 12)) & 67092735;
+  let r3 = ((t2 >> 14) | (t3 << 18)) & 66076671;
+  let r4 = (t3 >> 8) & 1048575;
+  // Re-extract exact RFC 8439 clamped bytes directly to guarantee 100% accuracy:
+  let cb0 = bc_getb(key32, 0);
+  let cb1 = bc_getb(key32, 1);
+  let cb2 = bc_getb(key32, 2);
+  let cb3 = bc_getb(key32, 3) & 15;
+  let cb4 = bc_getb(key32, 4) & 252;
+  let cb5 = bc_getb(key32, 5);
+  let cb6 = bc_getb(key32, 6);
+  let cb7 = bc_getb(key32, 7) & 15;
+  let cb8 = bc_getb(key32, 8) & 252;
+  let cb9 = bc_getb(key32, 9);
+  let cb10 = bc_getb(key32, 10);
+  let cb11 = bc_getb(key32, 11) & 15;
+  let cb12 = bc_getb(key32, 12) & 252;
+  let cb13 = bc_getb(key32, 13);
+  let cb14 = bc_getb(key32, 14);
+  let cb15 = bc_getb(key32, 15) & 15;
+  let w0 = cb0 | (cb1 << 8) | (cb2 << 16) | (cb3 << 24);
+  let w1 = cb4 | (cb5 << 8) | (cb6 << 16) | (cb7 << 24);
+  let w2 = cb8 | (cb9 << 8) | (cb10 << 16) | (cb11 << 24);
+  let w3 = cb12 | (cb13 << 8) | (cb14 << 16) | (cb15 << 24);
+
+  let kr0 = w0 & 67108863;
+  let kr1 = ((w0 >> 26) | (w1 << 6)) & 67108863;
+  let kr2 = ((w1 >> 20) | (w2 << 12)) & 67108863;
+  let kr3 = ((w2 >> 14) | (w3 << 18)) & 67108863;
+  let kr4 = (w3 >> 8) & 67108863;
+
+  let s1 = kr1 * 5;
+  let s2 = kr2 * 5;
+  let s3 = kr3 * 5;
+  let s4 = kr4 * 5;
+
+  let mut h0 = 0;
+  let mut h1 = 0;
+  let mut h2 = 0;
+  let mut h3 = 0;
+  let mut h4 = 0;
+
+  let mut off = 0;
+  while off < mlen {
+    let mut blk = mlen - off;
+    let mut hibit = 16777216; // 1 << 24
+    if blk >= 16 {
+      blk = 16;
+    } else {
+      hibit = 0;
+    }
+    let mut i = 0;
+    while i < 17 {
+      bc_setb(ws, i, 0);
+      i = i + 1;
+    }
+    i = 0;
+    while i < blk {
+      bc_setb(ws, i, bc_getb(msg, off + i));
+      i = i + 1;
+    }
+    if blk < 16 {
+      bc_setb(ws, blk, 1);
+    }
+    let m0 = bc_load32le(ws, 0);
+    let m1 = bc_load32le(ws, 4);
+    let m2 = bc_load32le(ws, 8);
+    let m3 = bc_load32le(ws, 12);
+    let m4 = bc_getb(ws, 16);
+
+    h0 = h0 + (m0 & 67108863);
+    h1 = h1 + (((m0 >> 26) | (m1 << 6)) & 67108863);
+    h2 = h2 + (((m1 >> 20) | (m2 << 12)) & 67108863);
+    h3 = h3 + (((m2 >> 14) | (m3 << 18)) & 67108863);
+    h4 = h4 + ((m3 >> 8) | (m4 << 24)) + hibit;
+
+    let d0 = h0 * kr0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
+    let mut d1 = h0 * kr1 + h1 * kr0 + h2 * s4 + h3 * s3 + h4 * s2;
+    let mut d2 = h0 * kr2 + h1 * kr1 + h2 * kr0 + h3 * s4 + h4 * s3;
+    let mut d3 = h0 * kr3 + h1 * kr2 + h2 * kr1 + h3 * kr0 + h4 * s4;
+    let mut d4 = h0 * kr4 + h1 * kr3 + h2 * kr2 + h3 * kr1 + h4 * kr0;
+
+    let mut c = d0 >> 26; h0 = d0 & 67108863; d1 = d1 + c;
+    c = d1 >> 26; h1 = d1 & 67108863; d2 = d2 + c;
+    c = d2 >> 26; h2 = d2 & 67108863; d3 = d3 + c;
+    c = d3 >> 26; h3 = d3 & 67108863; d4 = d4 + c;
+    c = d4 >> 26; h4 = d4 & 67108863; h0 = h0 + c * 5;
+    c = h0 >> 26; h0 = h0 & 67108863; h1 = h1 + c;
+
+    off = off + 16;
+  }
+
+  // Final full carry + conditional subtract (2^130 - 5)
+  let mut c2 = h1 >> 26; h1 = h1 & 67108863; h2 = h2 + c2;
+  c2 = h2 >> 26; h2 = h2 & 67108863; h3 = h3 + c2;
+  c2 = h3 >> 26; h3 = h3 & 67108863; h4 = h4 + c2;
+  c2 = h4 >> 26; h4 = h4 & 67108863; h0 = h0 + c2 * 5;
+  c2 = h0 >> 26; h0 = h0 & 67108863; h1 = h1 + c2;
+
+  let mut g0 = h0 + 5; c2 = g0 >> 26; g0 = g0 & 67108863;
+  let mut g1 = h1 + c2; c2 = g1 >> 26; g1 = g1 & 67108863;
+  let mut g2 = h2 + c2; c2 = g2 >> 26; g2 = g2 & 67108863;
+  let mut g3 = h3 + c2; c2 = g3 >> 26; g3 = g3 & 67108863;
+  let g4 = h4 + c2 - 67108864;
+
+  if g4 >= 0 {
+    h0 = g0; h1 = g1; h2 = g2; h3 = g3; h4 = g4;
+  }
+
+  // Assemble 128-bit integer and add pad key[16..31]
+  let a0 = (h0 | (h1 << 26)) & 4294967295;
+  let a1 = ((h1 >> 6) | (h2 << 20)) & 4294967295;
+  let a2 = ((h2 >> 12) | (h3 << 14)) & 4294967295;
+  let a3 = ((h3 >> 18) | (h4 << 8)) & 4294967295;
+
+  let mut f = a0 + bc_load32le(key32, 16);
+  bc_store32le(tag16, 0, f & 4294967295);
+  f = a1 + bc_load32le(key32, 20) + (f >> 32);
+  bc_store32le(tag16, 4, f & 4294967295);
+  f = a2 + bc_load32le(key32, 24) + (f >> 32);
+  bc_store32le(tag16, 8, f & 4294967295);
+  f = a3 + bc_load32le(key32, 28) + (f >> 32);
+  bc_store32le(tag16, 12, f & 4294967295);
+  // suppress unused warnings on legacy locals
+  let _u = r0 + r1 + r2 + r3 + r4;
+  poke32(ws + 60, _u & 1);
+}
+
+// ---- ChaCha20-Poly1305 AEAD (RFC 8439 §2.8) ----
+// ws needs 1024 bytes:
+//   0..191: chacha scratch
+//   192..255: poly_key (64B)
+//   256..1023: auth_buf (AAD + pad + CT + pad + 16B lengths, max 768B)
+fn q_aead_build_auth(aad: int, aad_len: int, ct: int, ct_len: int, abuf: int) -> int {
+  let mut p = 0;
+  let mut i = 0;
+  while i < aad_len {
+    bc_setb(abuf, p, bc_getb(aad, i));
+    p = p + 1;
+    i = i + 1;
+  }
+  while (p & 15) != 0 {
+    bc_setb(abuf, p, 0);
+    p = p + 1;
+  }
+  i = 0;
+  while i < ct_len {
+    bc_setb(abuf, p, bc_getb(ct, i));
+    p = p + 1;
+    i = i + 1;
+  }
+  while (p & 15) != 0 {
+    bc_setb(abuf, p, 0);
+    p = p + 1;
+  }
+  bc_store64le(abuf, p, aad_len); p = p + 8;
+  bc_store64le(abuf, p, ct_len); p = p + 8;
+  return p;
+}
+
+fn q_aead_seal(key32: int, nonce12: int, aad: int, aad_len: int, pt: int, ct: int, pt_len: int, tag16: int, ws: int) {
+  let pkey = ws + 192;
+  let abuf = ws + 256;
+  q_chacha20_block(key32, 0, nonce12, pkey, ws);
+  q_chacha20_xor(key32, 1, nonce12, pt, ct, pt_len, ws);
+  let alen = q_aead_build_auth(aad, aad_len, ct, pt_len, abuf);
+  q_poly1305_mac(pkey, abuf, alen, tag16, ws);
+}
+
+fn q_aead_open(key32: int, nonce12: int, aad: int, aad_len: int, ct: int, pt: int, ct_len: int, tag16: int, ws: int) -> int {
+  let pkey = ws + 192;
+  let abuf = ws + 256;
+  let ctag = ws + 1024;
+  q_chacha20_block(key32, 0, nonce12, pkey, ws);
+  let alen = q_aead_build_auth(aad, aad_len, ct, ct_len, abuf);
+  q_poly1305_mac(pkey, abuf, alen, ctag, ws);
+  let mut diff = 0;
+  let mut i = 0;
+  while i < 16 {
+    diff = diff | (bc_getb(tag16, i) ^ bc_getb(ctag, i));
+    i = i + 1;
+  }
+  if diff != 0 {
+    return 0;
+  }
+  q_chacha20_xor(key32, 1, nonce12, ct, pt, ct_len, ws);
+  return 1;
+}
+
+// ---- X25519 (RFC 7748) — 16 x 16-bit TweetNaCl-style field elements ----
+// Each field element = 16 x int64 stored at addr (16 * 8 = 128 bytes).
+fn fe_get(addr: int, i: int) -> int {
+  return bc_w64_get(addr, i);
+}
+fn fe_set(addr: int, i: int, v: int) {
+  bc_w64_set(addr, i, v);
+}
+fn fe_zero(addr: int) {
+  let mut i = 0;
+  while i < 16 { fe_set(addr, i, 0); i = i + 1; }
+}
+fn fe_copy(dst: int, src: int) {
+  let mut i = 0;
+  while i < 16 { fe_set(dst, i, fe_get(src, i)); i = i + 1; }
+}
+fn fe_car(o: int) {
+  let mut i = 0;
+  while i < 16 {
+    let v = fe_get(o, i) + 65536;
+    let c = v >> 16;
+    let nxt = i + 1;
+    if i < 15 {
+      fe_set(o, nxt, fe_get(o, nxt) + c - 1);
+    } else {
+      fe_set(o, 0, fe_get(o, 0) + 38 * (c - 1));
+    }
+    fe_set(o, i, v - c * 65536);
+    i = i + 1;
+  }
+}
+fn fe_sel(p: int, q: int, b: int) {
+  let c = 0 - b;
+  let mut i = 0;
+  while i < 16 {
+    let pv = fe_get(p, i);
+    let qv = fe_get(q, i);
+    let t = c & (pv ^ qv);
+    fe_set(p, i, pv ^ t);
+    fe_set(q, i, qv ^ t);
+    i = i + 1;
+  }
+}
+fn fe_unpack(o: int, n32: int) {
+  let mut i = 0;
+  while i < 16 {
+    let lo = bc_getb(n32, i * 2);
+    let hi = bc_getb(n32, i * 2 + 1);
+    fe_set(o, i, lo + hi * 256);
+    i = i + 1;
+  }
+  fe_set(o, 15, fe_get(o, 15) & 32767);
+}
+fn fe_pack(o32: int, n: int, tmp: int, m: int) {
+  fe_copy(tmp, n);
+  fe_car(tmp); fe_car(tmp); fe_car(tmp);
+  let mut j = 0;
+  while j < 2 {
+    fe_set(m, 0, fe_get(tmp, 0) - 65517);
+    let mut i = 1;
+    while i < 15 {
+      let pv = fe_get(m, i - 1);
+      fe_set(m, i, fe_get(tmp, i) - 65535 - ((pv >> 16) & 1));
+      fe_set(m, i - 1, pv & 65535);
+      i = i + 1;
+    }
+    let p14 = fe_get(m, 14);
+    fe_set(m, 15, fe_get(tmp, 15) - 32767 - ((p14 >> 16) & 1));
+    let b = (fe_get(m, 15) >> 16) & 1;
+    fe_set(m, 14, p14 & 65535);
+    fe_sel(tmp, m, 1 - b);
+    j = j + 1;
+  }
+  let mut i = 0;
+  while i < 16 {
+    let v = fe_get(tmp, i);
+    bc_setb(o32, i * 2, v & 255);
+    bc_setb(o32, i * 2 + 1, (v >> 8) & 255);
+    i = i + 1;
+  }
+}
+fn fe_add(o: int, a: int, b: int) {
+  let mut i = 0;
+  while i < 16 { fe_set(o, i, fe_get(a, i) + fe_get(b, i)); i = i + 1; }
+}
+fn fe_sub(o: int, a: int, b: int) {
+  let mut i = 0;
+  while i < 16 { fe_set(o, i, fe_get(a, i) - fe_get(b, i)); i = i + 1; }
+}
+fn fe_mul(o: int, a: int, b: int, t: int) {
+  // t = 31 x int64 (248 bytes)
+  let mut i = 0;
+  while i < 31 { fe_set(t, i, 0); i = i + 1; }
+  i = 0;
+  while i < 16 {
+    let ai = fe_get(a, i);
+    let mut j = 0;
+    while j < 16 {
+      fe_set(t, i + j, fe_get(t, i + j) + ai * fe_get(b, j));
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  i = 0;
+  while i < 15 {
+    fe_set(t, i, fe_get(t, i) + 38 * fe_get(t, i + 16));
+    i = i + 1;
+  }
+  i = 0;
+  while i < 16 { fe_set(o, i, fe_get(t, i)); i = i + 1; }
+  fe_car(o); fe_car(o);
+}
+fn fe_sq(o: int, a: int, t: int) {
+  fe_mul(o, a, a, t);
+}
+fn fe_inv(o: int, inp: int, c: int, t: int) {
+  fe_copy(c, inp);
+  let mut a = 253;
+  while a >= 0 {
+    fe_sq(c, c, t);
+    if a != 2 {
+      if a != 4 {
+        fe_mul(c, c, inp, t);
+      }
+    }
+    a = a - 1;
+  }
+  fe_copy(o, c);
+}
+
+// RFC 7748 X25519 scalar multiplication: out32 = scalar32 * u32
+// ws needs 2048 bytes
+fn q_x25519(out32: int, scalar32: int, u32: int, ws: int) {
+  let z = ws + 0;        // 32B clamped scalar
+  let x = ws + 32;       // 128B
+  let a = ws + 160;      // 128B
+  let b = ws + 288;      // 128B
+  let c = ws + 416;      // 128B
+  let d = ws + 544;      // 128B
+  let e = ws + 672;      // 128B
+  let f = ws + 800;      // 128B
+  let a24 = ws + 928;    // 128B
+  let mt = ws + 1056;    // 256B mul scratch
+  let t1 = ws + 1312;    // 128B inv/pack scratch
+  let t2 = ws + 1440;    // 128B
+
+  let mut i = 0;
+  while i < 32 { bc_setb(z, i, bc_getb(scalar32, i)); i = i + 1; }
+  bc_setb(z, 0, bc_getb(z, 0) & 248);
+  bc_setb(z, 31, (bc_getb(z, 31) & 127) | 64);
+
+  fe_unpack(x, u32);
+  fe_zero(a); fe_set(a, 0, 1); // x_2 = 1
+  fe_zero(c);                  // z_2 = 0
+  fe_copy(b, x);               // x_3 = u
+  fe_zero(d); fe_set(d, 0, 1); // z_3 = 1
+  fe_zero(a24); fe_set(a24, 0, 56129); fe_set(a24, 1, 1); // 121665 = 0x1DB41
+
+  let mut swap = 0;
+  let mut bit = 254;
+  while bit >= 0 {
+    let kt = (bc_getb(z, bit >> 3) >> (bit & 7)) & 1;
+    swap = swap ^ kt;
+    fe_sel(a, b, swap);
+    fe_sel(c, d, swap);
+    swap = kt;
+
+    fe_add(e, a, c);       // e  = A  = x_2 + z_2
+    fe_sub(a, a, c);       // a  = B  = x_2 - z_2
+    fe_add(c, b, d);       // c  = C  = x_3 + z_3
+    fe_sub(b, b, d);       // b  = D  = x_3 - z_3
+    fe_sq(d, e, mt);       // d  = AA = A^2
+    fe_sq(f, a, mt);       // f  = BB = B^2
+    fe_mul(t1, b, e, mt);  // t1 = DA = D * A
+    fe_mul(t2, c, a, mt);  // t2 = CB = C * B
+    fe_add(e, t1, t2);     // e  = DA + CB
+    fe_sq(b, e, mt);       // b  = x_3' = (DA + CB)^2
+    fe_sub(e, t1, t2);     // e  = DA - CB
+    fe_sq(e, e, mt);       // e  = (DA - CB)^2
+    fe_sub(c, d, f);       // c  = E  = AA - BB
+    fe_mul(a, c, a24, mt); // a  = a24 * E
+    fe_add(a, a, d);       // a  = AA + a24 * E
+    fe_mul(c, c, a, mt);   // c  = z_2' = E * (AA + a24 * E)
+    fe_mul(a, d, f, mt);   // a  = x_2' = AA * BB
+    fe_mul(d, e, x, mt);   // d  = z_3' = x_1 * (DA - CB)^2
+    bit = bit - 1;
+  }
+  fe_sel(a, b, swap);
+  fe_sel(c, d, swap);
+  fe_inv(c, c, t1, mt);
+  fe_mul(a, a, c, mt);
+  fe_pack(out32, a, t1, t2);
+}
+
+// Compute public key from private key using basepoint u = 9
+fn q_x25519_pubkey(pub32: int, priv32: int, ws: int) {
+  let bp = ws + 1600;
+  let mut i = 0;
+  while i < 32 { bc_setb(bp, i, 0); i = i + 1; }
+  bc_setb(bp, 0, 9);
+  q_x25519(pub32, priv32, bp, ws);
+}
+
+// ---- BitChat Binary Mesh Packet Format (30B header + CT + 16B tag) ----
+//   +0  ver (1)
+//   +1  type (1=PUBLIC, 2=PRIVATE_AEAD, 3=ANNOUNCE, 4=ACK)
+//   +2  ttl (hop limit, decremented at each relay)
+//   +3  flags (bit0 = encrypted)
+//   +4  msg_id (u32 LE)
+//   +8  src_id (u32 LE)
+//   +12 dst_id (u32 LE)
+//   +16 nonce (12 bytes)
+//   +28 payload_len (u16 LE)
+//   +30 payload (ciphertext, payload_len bytes)
+//   +30+payload_len Poly1305 tag (16 bytes)
+//
+// Immutable AAD (14 bytes, excludes mutable ttl):
+//   [ver, type, msg_id(4), src_id(4), dst_id(4)]
+// Relays decrement ttl and forward blindly without possessing any private key!
+
+fn q_bitchat_seen(cache: int, msg_id: int) -> int {
+  // cache: 132 bytes -> +0 write_idx, +4..+131 ring of 32 msg_ids
+  let mut i = 0;
+  while i < 32 {
+    if peek32(cache + 4 + i * 4) == (msg_id & 4294967295) {
+      return 1;
+    }
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn q_bitchat_mark_seen(cache: int, msg_id: int) {
+  let idx = peek32(cache) & 31;
+  poke32(cache + 4 + idx * 4, msg_id & 4294967295);
+  poke32(cache, (idx + 1) & 31);
+}
+
+fn q_bitchat_relay(pkt: int, cache: int) -> int {
+  let ttl = bc_getb(pkt, 2);
+  let msg_id = bc_load32le(pkt, 4);
+  if ttl <= 1 {
+    return 0;
+  }
+  if q_bitchat_seen(cache, msg_id) == 1 {
+    return 0;
+  }
+  q_bitchat_mark_seen(cache, msg_id);
+  bc_setb(pkt, 2, ttl - 1);
+  return 1;
+}
+
+// Seal an end-to-end encrypted BitChat packet (X25519 ECDH + ChaCha20-Poly1305)
+// ws needs 2048 bytes
+fn q_bitchat_seal(my_priv: int, peer_pub: int, src_id: int, dst_id: int,
+                  msg_id: int, ttl: int, nonce12: int, pt: int, pt_len: int,
+                  pkt_out: int, ws: int) -> int {
+  let shared = ws + 1664;
+  let aad = ws + 1700;
+  let tag = ws + 1720;
+  q_x25519(shared, my_priv, peer_pub, ws);
+
+  bc_setb(pkt_out, 0, 1); // version 1
+  bc_setb(pkt_out, 1, 2); // MSG_PRIVATE_AEAD
+  bc_setb(pkt_out, 2, ttl & 255);
+  bc_setb(pkt_out, 3, 1); // encrypted
+  bc_store32le(pkt_out, 4, msg_id);
+  bc_store32le(pkt_out, 8, src_id);
+  bc_store32le(pkt_out, 12, dst_id);
+  let mut i = 0;
+  while i < 12 { bc_setb(pkt_out, 16 + i, bc_getb(nonce12, i)); i = i + 1; }
+  bc_setb(pkt_out, 28, pt_len & 255);
+  bc_setb(pkt_out, 29, (pt_len >> 8) & 255);
+
+  // Build immutable AAD (14 bytes, excludes TTL so blind relay can hop!)
+  bc_setb(aad, 0, 1);
+  bc_setb(aad, 1, 2);
+  bc_store32le(aad, 2, msg_id);
+  bc_store32le(aad, 6, src_id);
+  bc_store32le(aad, 10, dst_id);
+
+  // Seal into 4-byte-aligned ct_tmp, then copy to pkt_out+30 (byte offset 30 is unaligned!)
+  let ct_tmp = ws + 1760;
+  q_aead_seal(shared, nonce12, aad, 14, pt, ct_tmp, pt_len, tag, ws);
+  i = 0;
+  while i < pt_len { bc_setb(pkt_out, 30 + i, bc_getb(ct_tmp, i)); i = i + 1; }
+  i = 0;
+  while i < 16 { bc_setb(pkt_out, 30 + pt_len + i, bc_getb(tag, i)); i = i + 1; }
+  return 30 + pt_len + 16;
+}
+
+// Open & authenticate an end-to-end encrypted BitChat packet.
+// Returns plaintext length on success, or -1 if Poly1305 tag verification fails.
+fn q_bitchat_open(my_priv: int, peer_pub: int, pkt: int, pt_out: int, ws: int) -> int {
+  let shared = ws + 1664;
+  let aad = ws + 1700;
+  let nonce = ws + 1720;
+  let tag = ws + 1740;
+  let ct_tmp = ws + 1760;
+
+  let ver = bc_getb(pkt, 0);
+  let typ = bc_getb(pkt, 1);
+  if ver != 1 { return 0 - 1; }
+  if typ != 2 { return 0 - 1; }
+
+  let msg_id = bc_load32le(pkt, 4);
+  let src_id = bc_load32le(pkt, 8);
+  let dst_id = bc_load32le(pkt, 12);
+  let pt_len = bc_getb(pkt, 28) | (bc_getb(pkt, 29) << 8);
+  if pt_len > 200 { return 0 - 1; }
+
+  let mut i = 0;
+  while i < 12 { bc_setb(nonce, i, bc_getb(pkt, 16 + i)); i = i + 1; }
+  i = 0;
+  while i < pt_len { bc_setb(ct_tmp, i, bc_getb(pkt, 30 + i)); i = i + 1; }
+  i = 0;
+  while i < 16 { bc_setb(tag, i, bc_getb(pkt, 30 + pt_len + i)); i = i + 1; }
+
+  bc_setb(aad, 0, ver);
+  bc_setb(aad, 1, typ);
+  bc_store32le(aad, 2, msg_id);
+  bc_store32le(aad, 6, src_id);
+  bc_store32le(aad, 10, dst_id);
+
+  q_x25519(shared, my_priv, peer_pub, ws);
+  let ok = q_aead_open(shared, nonce, aad, 14, ct_tmp, pt_out, pt_len, tag, ws);
+  if ok != 1 {
+    return 0 - 1;
+  }
+  return pt_len;
+}
+
+fn main() {}
