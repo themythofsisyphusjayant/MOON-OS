@@ -436,7 +436,7 @@ static char g_input_buf[TERM_COLS];
 static int g_input_len = 0;
 
 /* ---- Step 6: macOS-Style Window Manager ---- */
-#define NUM_WINDOWS  8
+#define NUM_WINDOWS  9
 #define WIN_FINDER   0
 #define WIN_TERMINAL 1
 #define WIN_NOTES    2
@@ -445,6 +445,7 @@ static int g_input_len = 0;
 #define WIN_BROWSER  5
 #define WIN_APPS     6
 #define WIN_CALC     7
+#define WIN_SETTINGS 8
 
 typedef struct {
     int x, y, w, h;
@@ -457,7 +458,9 @@ typedef struct {
 } Window;
 
 static Window g_wins[NUM_WINDOWS];
-static int g_zorder[NUM_WINDOWS] = { WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+static int g_zorder[NUM_WINDOWS] = { WIN_SETTINGS, WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+static int g_tz_idx = 0; /* 0=UTC, 1=IST (+5:30), 2=PST (-8:00) */
+static uint64_t g_prefs_saved_tick = 0;
 
 /* macOS top menubar dropdown menus (powered by desktop_qasida.fg) */
 static int g_menu_open = -1; /* -1=closed, 0=MOON, 1=File, 2=Edit, 3=View, 4=Window, 5=Help */
@@ -889,7 +892,68 @@ static int parse_win_name(const char *s) {
     if (kstrcasecmp(s, "BROWSER") == 0 || kstrcasecmp(s, "WEB") == 0 || kstrcasecmp(s, "NET") == 0 || kstrcasecmp(s, "5") == 0) return WIN_BROWSER;
     if (kstrcasecmp(s, "APPS") == 0 || kstrcasecmp(s, "STORE") == 0 || kstrcasecmp(s, "6") == 0) return WIN_APPS;
     if (kstrcasecmp(s, "CALC") == 0 || kstrcasecmp(s, "CALCULATOR") == 0 || kstrcasecmp(s, "7") == 0) return WIN_CALC;
+    if (kstrcasecmp(s, "SETTINGS") == 0 || kstrcasecmp(s, "PREFS") == 0 || kstrcasecmp(s, "8") == 0) return WIN_SETTINGS;
     return -1;
+}
+
+static void draw_wallpaper(void);
+
+static void apply_theme(int t) {
+    if (t < 0 || t > 2) t = 0;
+    g_theme = t;
+    if (g_wallbuf && g_backbuf) {
+        draw_wallpaper();
+        size_t fb_bytes = (size_t)g_boot.fb_width * (size_t)g_boot.fb_height * 4;
+        kmemcpy(g_wallbuf, g_backbuf, fb_bytes);
+    }
+    g_dirty = 1;
+}
+
+static void apply_tz(int idx) {
+    if (idx < 0 || idx > 2) idx = 0;
+    g_tz_idx = idx;
+    if (idx == 0) g_tz_offset_min = 0;
+    else if (idx == 1) g_tz_offset_min = 330;  /* IST +05:30 */
+    else g_tz_offset_min = -480;               /* PST -08:00 */
+    g_dirty = 1;
+}
+
+static void audit_append(const char *label);
+
+static int settings_save(void) {
+    if (!g_fat_ready) return -1;
+    char cfg[64];
+    cfg[0] = 'T'; cfg[1] = 'H'; cfg[2] = 'E'; cfg[3] = 'M'; cfg[4] = 'E'; cfg[5] = '=';
+    cfg[6] = (char)('0' + (g_theme % 3));
+    cfg[7] = '\n';
+    cfg[8] = 'T'; cfg[9] = 'Z'; cfg[10] = '=';
+    cfg[11] = (char)('0' + (g_tz_idx % 3));
+    cfg[12] = '\n';
+    cfg[13] = 0;
+    int r = fat32_write_file("SETTINGS.CFG", cfg, 13);
+    if (r == 0) {
+        g_prefs_saved_tick = g_pit_ticks;
+        audit_append("PREFS:SAVED");
+    }
+    return r;
+}
+
+static int settings_load(void) {
+    if (!g_fat_ready) return -1;
+    char cfg[64];
+    int n = fat32_read_file("SETTINGS.CFG", cfg, sizeof(cfg));
+    if (n <= 0) return -2;
+    for (int i = 0; i < n; i++) {
+        if (i + 6 < n && cfg[i] == 'T' && cfg[i + 1] == 'H' && cfg[i + 2] == 'E' && cfg[i + 3] == 'M' && cfg[i + 4] == 'E' && cfg[i + 5] == '=') {
+            int t = cfg[i + 6] - '0';
+            if (t >= 0 && t <= 2) apply_theme(t);
+        }
+        if (i + 3 < n && cfg[i] == 'T' && cfg[i + 1] == 'Z' && cfg[i + 2] == '=') {
+            int tz = cfg[i + 3] - '0';
+            if (tz >= 0 && tz <= 2) apply_tz(tz);
+        }
+    }
+    return 0;
 }
 
 static void wm_tile_all(void) {
@@ -1397,6 +1461,29 @@ static void exec_cmd(const char *line) {
         int gfx_ok = (int)q_gfx_selftest();
         g_qwm_pass = (wm_ok && sys_ok && gfx_ok);
         term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS MODULES=12" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+    } else if (kstrcasecmp(cmd, "SETTINGS") == 0 || kstrcasecmp(cmd, "PREFS") == 0) {
+        wm_open(WIN_SETTINGS);
+        term_push("Opened System Settings (themes, TZ, disk save).", 2);
+    } else if (kstrcasecmp(cmd, "THEME") == 0) {
+        int t = g_theme;
+        if (!arg1[0]) t = (g_theme + 1) % 3;
+        else if (kstrcasecmp(arg1, "midnight") == 0 || kstrcasecmp(arg1, "0") == 0) t = 0;
+        else if (kstrcasecmp(arg1, "aurora") == 0 || kstrcasecmp(arg1, "1") == 0) t = 1;
+        else if (kstrcasecmp(arg1, "graphite") == 0 || kstrcasecmp(arg1, "2") == 0) t = 2;
+        apply_theme(t);
+        const char *tn[3] = { "Midnight", "Aurora", "Graphite" };
+        kstrcpy(out, "THEME = ", sizeof(out)); kstrcat(out, tn[t], sizeof(out));
+        term_push(out, 2);
+    } else if (kstrcasecmp(cmd, "TZ") == 0) {
+        int tz = g_tz_idx;
+        if (kstrcasecmp(arg1, "utc") == 0 || kstrcasecmp(arg1, "0") == 0) tz = 0;
+        else if (kstrcasecmp(arg1, "ist") == 0 || kstrcasecmp(arg1, "1") == 0) tz = 1;
+        else if (kstrcasecmp(arg1, "pst") == 0 || kstrcasecmp(arg1, "2") == 0) tz = 2;
+        else tz = (g_tz_idx + 1) % 3;
+        apply_tz(tz);
+        const char *tzn[3] = { "UTC (+0:00)", "IST (+5:30)", "PST (-8:00)" };
+        kstrcpy(out, "TZ = ", sizeof(out)); kstrcat(out, tzn[tz], sizeof(out));
+        term_push(out, 2);
     } else if (kstrcasecmp(cmd, "TILE") == 0) {
         wm_tile_all();
         term_push("Tiled all windows (desktop_qasida.fg).", 2);
@@ -2831,7 +2918,8 @@ static void draw_menubar(void) {
     kutoa(g_boot.total_ram_mb, num, 10);
     kstrcat(right, num, sizeof(right));
     kstrcat(right, " MB  |  ", sizeof(right));
-    uint32_t total_min = g_boot.hour * 60 + g_boot.minute + g_last_min;
+    uint32_t utc_min = g_boot.hour * 60 + g_boot.minute + g_last_min;
+    uint32_t total_min = (uint32_t)q_tz_wrap_min((long long)utc_min, (long long)g_tz_offset_min);
     uint32_t hh = (total_min / 60) % 24;
     uint32_t mm = total_min % 60;
     num[0] = (char)('0' + hh / 10); num[1] = (char)('0' + hh % 10);
@@ -2839,6 +2927,8 @@ static void draw_menubar(void) {
     num[3] = (char)('0' + mm / 10); num[4] = (char)('0' + mm % 10);
     num[5] = 0;
     kstrcat(right, num, sizeof(right));
+    static const char *const tztag[3] = { " UTC", " IST", " PST" };
+    kstrcat(right, tztag[g_tz_idx % 3], sizeof(right));
     int rw = (int)kstrlen(right) * 8;
     int spx = W - rw - 16 - 82;
     int sphov = q_hit_rect(g_mx, g_my, spx, 4, 70, 20);
@@ -3530,6 +3620,58 @@ static void draw_menu_dropdown(void) {
     }
 }
 
+static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
+    bb_rect(x, y, bw, bh, 0x151A28);
+    bb_text(x + 12, y + 10, "APPEARANCE THEME (Qasida)", 0x9ED0FF, 1, (bw - 24) / 8);
+    static const char *const tnames[3] = { "Midnight", "Aurora", "Graphite" };
+    static const uint32_t tcols[3] = { 0x2563EB, 0x059669, 0x475569 };
+    int tw = (bw - 32) / 3;
+    for (int i = 0; i < 3; i++) {
+        int tx = x + 12 + i * (tw + 4);
+        int active = (g_theme == i);
+        int hov = q_hit_rect(g_mx, g_my, tx, y + 26, tw, 24);
+        bb_round_rect(tx, y + 26, tw, 24, 6, active ? tcols[i] : 0x222A3E, hov ? 255 : 225);
+        if (active) bb_round_border(tx, y + 26, tw, 24, 6, 0xFFFFFF, 190);
+        int lw = (int)kstrlen(tnames[i]) * 8;
+        bb_text(tx + (tw - lw) / 2, y + 34, tnames[i], 0xFFFFFF, 1, 0);
+    }
+
+    bb_text(x + 12, y + 66, "CLOCK TIMEZONE (Qasida)", 0x9ED0FF, 1, (bw - 24) / 8);
+    static const char *const znames[3] = { "UTC", "IST+5:30", "PST-8" };
+    for (int i = 0; i < 3; i++) {
+        int tx = x + 12 + i * (tw + 4);
+        int active = (g_tz_idx == i);
+        int hov = q_hit_rect(g_mx, g_my, tx, y + 82, tw, 24);
+        bb_round_rect(tx, y + 82, tw, 24, 6, active ? 0x7C3AED : 0x222A3E, hov ? 255 : 225);
+        if (active) bb_round_border(tx, y + 82, tw, 24, 6, 0xFFFFFF, 190);
+        int lw = (int)kstrlen(znames[i]) * 8;
+        bb_text(tx + (tw - lw) / 2, y + 90, znames[i], 0xFFFFFF, 1, 0);
+    }
+
+    bb_rect_alpha(x + 12, y + 120, bw - 24, 1, 0xFFFFFF, 28);
+    int saved_flash = (g_prefs_saved_tick > 0 && g_pit_ticks - g_prefs_saved_tick < 150ULL);
+    bb_text(x + 12, y + 130, "PERSISTENCE: SETTINGS.CFG", 0x94A3B8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
+            saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
+
+    bb_text(x + 12, y + 168, "12 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
+
+    /* Bottom action bar: [Tile All] [About] [Save Disk] */
+    int ay = y + bh - 30;
+    bb_rect(x, ay, bw, 30, 0x101420);
+    int btw = (bw - 32) / 3;
+    const char *bl[3] = { "Tile All", "About", "Save Disk" };
+    const uint32_t bc[3] = { 0x334155, 0x1D4ED8, 0x15803D };
+    for (int i = 0; i < 3; i++) {
+        int bx0 = x + 12 + i * (btw + 4);
+        int hov = q_hit_rect(g_mx, g_my, bx0, ay + 5, btw, 20);
+        bb_round_rect(bx0, ay + 5, btw, 20, 5, bc[i], hov ? 255 : 220);
+        int lw = (int)kstrlen(bl[i]) * 8;
+        bb_text(bx0 + (btw - lw) / 2, ay + 11, bl[i], 0xFFFFFF, 1, 0);
+    }
+}
+
 static void draw_window(int id, int focused) {
     Window *w = &g_wins[id];
     if (w->closed || w->minimized) return;
@@ -3556,6 +3698,7 @@ static void draw_window(int id, int focused) {
     else if (id == WIN_BROWSER) draw_browser_body(w, bx, by, bw, bh);
     else if (id == WIN_APPS)    draw_apps_body(w, bx, by, bw, bh);
     else if (id == WIN_CALC)    draw_calc_body(w, bx, by, bw, bh);
+    else if (id == WIN_SETTINGS)draw_settings_body(w, bx, by, bw, bh);
 
     /* Qubes-style Trust-Colored Borders (PERFECT_OS_PLAN #5) */
     uint32_t tcol = 0x58A6FF; /* default trusted local */
@@ -3566,6 +3709,7 @@ static void draw_window(int id, int focused) {
     if (id == WIN_BROWSER) tcol = 0xF97316; /* Red-Orange: Untrusted Net! */
     if (id == WIN_APPS)    tcol = 0x38BDF8; /* Cyan/Sky: Native App Store */
     if (id == WIN_CALC)    tcol = 0x2DD4BF; /* Teal: Qasida Calculator */
+    if (id == WIN_SETTINGS)tcol = (uint32_t)q_gfx_accent_color(g_theme);
     bb_round_border(w->x, w->y, w->w, w->h, 10, tcol, focused ? 200 : 95);
     for (int i = 0; i < 3; i++) {
         int off = 5 + i * 4;
@@ -3587,9 +3731,9 @@ static void draw_dock(void) {
     bb_round_rect(dx, dy, dock_w, dock_h, 18, 0x161B2A, 175);
     bb_round_border(dx, dy, dock_w, dock_h, 18, 0xFFFFFF, 75);
 
-    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488 };
-    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=" };
-    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc" };
+    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488, 0x475569 };
+    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=", "*" };
+    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc", "Prefs" };
 
     for (int i = 0; i < NUM_WINDOWS; i++) {
         int ix = dx + pad + i * (icon_sz + gap);
@@ -3718,6 +3862,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
         { "App Store (300 Qasida Apps)", "",                0, WIN_APPS },
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
+        { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "ABOUT    (MOON-OS v26)",      "ABOUT",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
         { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
@@ -4045,7 +4190,7 @@ static void handle_mouse_click(int x, int y) {
         kstrcpy(right, g_boot.cpu_vendor, sizeof(right));
         kstrcat(right, "  |  ", sizeof(right));
         kutoa(g_boot.total_ram_mb, num, 10); kstrcat(right, num, sizeof(right));
-        kstrcat(right, " MB  |  00:00", sizeof(right));
+        kstrcat(right, " MB  |  00:00 UTC", sizeof(right));
         int spx = W - (int)kstrlen(right) * 8 - 16 - 82;
         if (q_hit_rect(x, y, spx, 4, 70, 20)) {
             g_menu_open = -1;
@@ -4286,6 +4431,41 @@ static void handle_mouse_click(int x, int y) {
                     return;
                 }
             }
+        }
+        /* System Settings: live Qasida themes, timezone clock, and SETTINGS.CFG persistence */
+        if (id == WIN_SETTINGS) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int tw = (bw - 32) / 3;
+            for (int i = 0; i < 3; i++) {
+                int tx = bx + 12 + i * (tw + 4);
+                if (q_hit_rect(x, y, tx, by + 26, tw, 24)) {
+                    apply_theme(i);
+                    const char *tn[3] = { "THEME = Midnight", "THEME = Aurora", "THEME = Graphite" };
+                    term_push(tn[i], 2);
+                    return;
+                }
+                if (q_hit_rect(x, y, tx, by + 82, tw, 24)) {
+                    apply_tz(i);
+                    const char *zn[3] = { "TZ = UTC (+0:00)", "TZ = IST (+5:30)", "TZ = PST (-8:00)" };
+                    term_push(zn[i], 2);
+                    return;
+                }
+            }
+            int ay = by + bh - 30;
+            for (int i = 0; i < 3; i++) {
+                int bx0 = bx + 12 + i * (tw + 4);
+                if (q_hit_rect(x, y, bx0, ay + 5, tw, 20)) {
+                    if (i == 0) exec_cmd("TILE");
+                    else if (i == 1) exec_cmd("ABOUT");
+                    else {
+                        int sr = settings_save();
+                        term_push(sr == 0 ? "SETTINGS_SAVED=OK (SETTINGS.CFG)" : "SETTINGS_SAVE=FAIL", sr == 0 ? 2 : 3);
+                    }
+                    g_dirty = 1;
+                    return;
+                }
+            }
+            return;
         }
         /* macOS Calculator keypad powered 100% by Qasida q_calc_eval() */
         if (id == WIN_CALC) {
@@ -4698,6 +4878,7 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_BROWSER]  = (Window){ 440, 110, 440, 320, 440, 110, 440, 320, 300, 200, 1, 0, 0, "Browser" };
     g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (300)" };
     g_wins[WIN_CALC]     = (Window){ 980, 108, 256, 322, 980, 108, 256, 322, 220, 280, 1, 0, 0, "Calculator" };
+    g_wins[WIN_SETTINGS] = (Window){ 476, 150, 328, 274, 476, 150, 328, 274, 290, 250, 1, 0, 0, "System Settings" };
     wm_focus(WIN_TERMINAL);
     g_qwm_pass = (int)q_desktop_selftest();
     serial_puts(g_qwm_pass ? "QASIDA_WM=PASS\r\n" : "QASIDA_WM=FAIL\r\n");
@@ -4715,6 +4896,15 @@ static void moonos_kernel_main(void) {
         if (fat32_read_file("CHATLOG.TXT", peek, sizeof(peek)) > 0) {
             bitchat_load_fat32();
             serial_puts("BITCHAT_AUTOLOAD=OK\n");
+        }
+        if (settings_load() == 0) {
+            char sb[64], sn[16];
+            kstrcpy(sb, "SETTINGS_AUTOLOAD=OK THEME=", sizeof(sb));
+            kutoa((uint64_t)g_theme, sn, 10); kstrcat(sb, sn, sizeof(sb));
+            kstrcat(sb, " TZ=", sizeof(sb));
+            kutoa((uint64_t)g_tz_idx, sn, 10); kstrcat(sb, sn, sizeof(sb));
+            kstrcat(sb, "\n", sizeof(sb));
+            serial_puts(sb);
         }
         int nn = fat32_read_file("NOTE.TXT", g_notes_edit_buf, sizeof(g_notes_edit_buf));
         if (nn > 0) {
