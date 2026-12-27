@@ -441,11 +441,13 @@ static int g_sys_tab = 0; /* 0 = Overview, 1 = Tasks (Activity Monitor) */
 static int g_notes_is_elf = 0;
 
 /* ---- Terminal scrollback buffer ---- */
-#define TERM_LINES 34
+#define TERM_LINES 128
 #define TERM_COLS  68
 static char g_term_lines[TERM_LINES][TERM_COLS];
 static uint8_t g_term_colors[TERM_LINES]; /* 0=normal, 1=prompt, 2=ok, 3=err, 4=info, 5=title */
 static int g_term_count = 0;
+static int g_term_scroll = 0; /* lines scrolled up from bottom (0 = follow tail) */
+static int g_ansi_param = 0;
 static char g_input_buf[TERM_COLS];
 static int g_input_len = 0;
 
@@ -709,6 +711,20 @@ static void term_push(const char *s, uint8_t color) {
     }
     serial_puts(s);
     serial_puts("\n");
+    g_dirty = 1;
+}
+
+static int term_visible_rows(void) {
+    int bh = g_wins[WIN_TERMINAL].h - 30;
+    int r = (bh - 34) / 14;
+    if (r < 4) r = 4;
+    if (r > TERM_LINES) r = TERM_LINES;
+    return r;
+}
+
+static void term_scroll_move(int dir, int page) {
+    int vis = term_visible_rows();
+    g_term_scroll = (int)q_scroll_page((long long)g_term_scroll, (long long)dir, (long long)page, (long long)g_term_count, (long long)vis);
     g_dirty = 1;
 }
 
@@ -1464,13 +1480,27 @@ static void exec_cmd(const char *line) {
         term_push("FS:   LS CD PWD MKDIR WRITE CAT RM OPEN", 4);
         term_push("DISK: PCI DISKINFO DISKLS SAVE LOAD DISKRM", 4);
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
-        term_push("KEYS: Up/Down=History Tab=Complete Esc=Close", 4);
+        term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v30 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("MOON-OS v31 x86_64 UEFI | Qasida 2.4.0", 5);
         term_push("13 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("128L Terminal Scrollback | Calendar | Themes", 2);
         term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
-        term_push("Settings/Themes | Calendar | BitChat + Vault", 2);
+    } else if (kstrcasecmp(cmd, "SCROLL") == 0) {
+        int vis = term_visible_rows();
+        if (!arg1[0] || kstrcasecmp(arg1, "UP") == 0) term_scroll_move(1, 10);
+        else if (kstrcasecmp(arg1, "DN") == 0 || kstrcasecmp(arg1, "DOWN") == 0) term_scroll_move(-1, 10);
+        else if (kstrcasecmp(arg1, "TOP") == 0) g_term_scroll = (int)q_scroll_clamp(TERM_LINES, g_term_count, vis);
+        else if (kstrcasecmp(arg1, "END") == 0 || kstrcasecmp(arg1, "BOT") == 0) g_term_scroll = 0;
+        kstrcpy(out, "TERM_SCROLL=", sizeof(out));
+        kutoa((uint64_t)g_term_scroll, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, " LINES=", sizeof(out));
+        kutoa((uint64_t)g_term_count, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, " VIS=", sizeof(out));
+        kutoa((uint64_t)vis, num, 10); kstrcat(out, num, sizeof(out));
+        serial_puts(out); serial_puts("\n");
+        g_dirty = 1;
     } else if (kstrcasecmp(cmd, "QWM") == 0) {
         int wm_ok = (int)q_desktop_selftest();
         int sys_ok = (int)q_sys_selftest();
@@ -1569,6 +1599,7 @@ static void exec_cmd(const char *line) {
         wm_open(WIN_APPS);
     } else if (kstrcasecmp(cmd, "CLEAR") == 0) {
         g_term_count = 0;
+        g_term_scroll = 0;
         g_dirty = 1;
     } else if (kstrcasecmp(cmd, "PWD") == 0) {
         fs_build_pwd(g_cwd, out, sizeof(out));
@@ -3098,12 +3129,17 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
 
 static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x0D1117);
-    int max_cols = (bw - 20) / 8;
+    int sb_w = 12;
+    int max_cols = (bw - 20 - sb_w) / 8;
     int max_rows = (bh - 34) / 14;
+    if (max_rows < 1) max_rows = 1;
     if (max_rows > TERM_LINES) max_rows = TERM_LINES;
-    int start = g_term_count > max_rows ? g_term_count - max_rows : 0;
+    int max_scroll = g_term_count > max_rows ? g_term_count - max_rows : 0;
+    g_term_scroll = (int)q_scroll_clamp((long long)g_term_scroll, (long long)g_term_count, (long long)max_rows);
+    int end_idx = g_term_count - g_term_scroll;
+    int start = end_idx > max_rows ? end_idx - max_rows : 0;
     int ty = y + 10;
-    for (int i = start; i < g_term_count; i++) {
+    for (int i = start; i < end_idx; i++) {
         uint32_t col = 0xE6EDF3;
         switch (g_term_colors[i]) {
             case 1: col = 0x79C0FF; break;
@@ -3115,6 +3151,30 @@ static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
         bb_text(x + 10, ty, g_term_lines[i], col, 1, max_cols);
         ty += 14;
     }
+
+    /* Interactive macOS-style scrollback track + proportional thumb */
+    int trk_x = x + bw - sb_w - 2;
+    int trk_y = y + 6;
+    int trk_h = bh - 34;
+    if (trk_h > 28) {
+        bb_round_rect(trk_x, trk_y, sb_w - 2, trk_h, 4, 0x1E2534, 150);
+        bb_text(trk_x + 1, trk_y + 1, "^", 0x94A3B8, 1, 0);
+        bb_text(trk_x + 1, trk_y + trk_h - 9, "v", 0x94A3B8, 1, 0);
+        int inner_y = trk_y + 12;
+        int inner_h = trk_h - 24;
+        if (inner_h > 8) {
+            int thumb_h = (g_term_count > max_rows) ? (inner_h * max_rows) / g_term_count : inner_h;
+            if (thumb_h < 14) thumb_h = 14;
+            if (thumb_h > inner_h) thumb_h = inner_h;
+            int thumb_y = inner_y + (inner_h - thumb_h);
+            if (max_scroll > 0) {
+                thumb_y = inner_y + ((max_scroll - g_term_scroll) * (inner_h - thumb_h)) / max_scroll;
+            }
+            uint32_t thcol = g_term_scroll > 0 ? (uint32_t)q_gfx_accent_color(g_theme) : 0x475569;
+            bb_round_rect(trk_x + 1, thumb_y, sb_w - 4, thumb_h, 3, thcol, g_term_scroll > 0 ? 235 : 190);
+        }
+    }
+
     /* Active prompt */
     char pfx[64];
     fs_build_pwd(g_cwd, pfx, sizeof(pfx));
@@ -3126,9 +3186,19 @@ static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect_alpha(x, py - 4, bw, 22, 0x161B22, 230);
     bb_text(x + 10, py, line, 0xF0F6FC, 1, max_cols);
     int cx = x + 10 + (int)kstrlen(line) * 8;
-    if (cx + 7 < x + bw - 6) {
+    if (cx + 7 < x + bw - 68) {
         if ((g_pit_ticks / 45ULL) % 2ULL == 0ULL) bb_rect(cx, py - 1, 7, 10, 0x58A6FF);
         else bb_rect_alpha(cx, py + 7, 7, 2, 0x58A6FF, 180);
+    }
+    if (g_term_scroll > 0) {
+        char sbuf[24], snum[12];
+        kstrcpy(sbuf, "^+", sizeof(sbuf));
+        kutoa((uint64_t)g_term_scroll, snum, 10);
+        kstrcat(sbuf, snum, sizeof(sbuf));
+        int sw = (int)kstrlen(sbuf) * 8 + 10;
+        int bx0 = x + bw - sw - 6;
+        bb_round_rect(bx0, py - 2, sw, 14, 4, (uint32_t)q_gfx_accent_color(g_theme), 235);
+        bb_text(bx0 + 5, py + 1, sbuf, 0xFFFFFF, 1, 0);
     }
 }
 
@@ -4007,7 +4077,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v30)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v31)",      "ABOUT",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
         { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
@@ -4185,14 +4255,23 @@ static char scancode_to_ascii(uint8_t sc, int shift) {
 }
 
 static void handle_char(char c) {
-    /* ANSI escape sequences from serial terminal: ESC [ A = Up, ESC [ B = Down */
+    /* ANSI escape sequences from serial terminal: Up/Down/PgUp/PgDn/Home/End */
     if (g_ansi_state == 1) {
-        if (c == '[') { g_ansi_state = 2; return; }
+        if (c == '[') { g_ansi_state = 2; g_ansi_param = 0; return; }
         g_ansi_state = 0;
     } else if (g_ansi_state == 2) {
+        if (c >= '0' && c <= '9') { g_ansi_param = g_ansi_param * 10 + (c - '0'); return; }
         g_ansi_state = 0;
         if (c == 'A') { hist_move(-1); return; }
         if (c == 'B') { hist_move(1); return; }
+        if (c == 'H') { g_term_scroll = (int)q_scroll_clamp(TERM_LINES, g_term_count, term_visible_rows()); g_dirty = 1; return; }
+        if (c == 'F') { g_term_scroll = 0; g_dirty = 1; return; }
+        if (c == '~') {
+            if (g_ansi_param == 5) { term_scroll_move(1, 10); return; }
+            if (g_ansi_param == 6) { term_scroll_move(-1, 10); return; }
+            if (g_ansi_param == 1 || g_ansi_param == 7) { g_term_scroll = (int)q_scroll_clamp(TERM_LINES, g_term_count, term_visible_rows()); g_dirty = 1; return; }
+            if (g_ansi_param == 4 || g_ansi_param == 8) { g_term_scroll = 0; g_dirty = 1; return; }
+        }
         return;
     }
     if (c == 27) { /* ESC dismisses dropdown, Spotlight, or exits Notes edit mode */
@@ -4210,6 +4289,7 @@ static void handle_char(char c) {
     }
     if (c == 12 && !g_spot_open && !g_notes_focus) { /* Ctrl+L clears Terminal */
         g_term_count = 0;
+        g_term_scroll = 0;
         g_dirty = 1;
         return;
     }
@@ -4587,6 +4667,23 @@ static void handle_mouse_click(int x, int y) {
                 }
             }
         }
+        /* Terminal: clickable scrollbar track, ^/v buttons, and ^+N jump-to-bottom pill */
+        if (id == WIN_TERMINAL) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int sb_w = 12, trk_x = bx + bw - sb_w - 2, trk_y = by + 6, trk_h = bh - 34;
+            int py = by + bh - 20;
+            if (g_term_scroll > 0 && q_hit_rect(x, y, bx + bw - 68, py - 4, 66, 18)) {
+                g_term_scroll = 0; g_dirty = 1; return;
+            }
+            if (q_hit_rect(x, y, trk_x - 2, trk_y, sb_w + 4, trk_h)) {
+                if (y < trk_y + 14) term_scroll_move(1, 5);
+                else if (y > trk_y + trk_h - 14) term_scroll_move(-1, 5);
+                else if (y < trk_y + trk_h / 2) term_scroll_move(1, 10);
+                else term_scroll_move(-1, 10);
+                return;
+            }
+            return;
+        }
         /* Calendar: [<] previous month, [>] next month, [Today] via Qasida */
         if (id == WIN_CAL) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
@@ -4947,6 +5044,10 @@ static void poll_input(void) {
                 g_ps2_e0 = 0;
                 if (data == 0x48) { hist_move(-1); continue; } /* Up arrow */
                 if (data == 0x50) { hist_move(1); continue; }  /* Down arrow */
+                if (data == 0x49) { term_scroll_move(1, 10); continue; }  /* PgUp */
+                if (data == 0x51) { term_scroll_move(-1, 10); continue; } /* PgDn */
+                if (data == 0x47) { g_term_scroll = (int)q_scroll_clamp(TERM_LINES, g_term_count, term_visible_rows()); g_dirty = 1; continue; } /* Home */
+                if (data == 0x4F) { g_term_scroll = 0; g_dirty = 1; continue; } /* End */
                 continue;
             }
             if (data == 0x2A || data == 0x36) g_shift = 1;
