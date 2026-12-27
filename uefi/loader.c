@@ -2120,10 +2120,37 @@ static void exec_cmd(const char *line) {
             kstrcat(out, " ARG=", sizeof(out)); kutoa(g_r3_seen_arg, num, 10); kstrcat(out, num, sizeof(out));
             kstrcat(out, " SYS=", sizeof(out)); kutoa(g_r3_syscalls, num, 10); kstrcat(out, num, sizeof(out));
             term_push(out, g_ring3_pass ? 2 : 3);
-            kstrcpy(out, "USER_US=", sizeof(out)); kstrcat(out, u_us ? "1" : "0", sizeof(out));
-            kstrcat(out, " KERNEL_US=", sizeof(out)); kstrcat(out, k_us ? "1" : "0", sizeof(out));
-            kstrcat(out, (g_ring3_pass && u_us == 1 && k_us == 0) ? " ISOLATION=PASS" : " ISOLATION=CHECK", sizeof(out));
-            term_push(out, (g_ring3_pass && u_us == 1 && k_us == 0) ? 2 : 3);
+            kstrcpy(out, "MULTI_SYS=", sizeof(out)); kstrcat(out, g_r3_multi_pass ? "PASS" : "FAIL", sizeof(out));
+            kstrcat(out, " T=", sizeof(out)); kutoa(g_r3_seen_ticks, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " VAL=", sizeof(out)); kutoa(g_r3_user_val, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, (u_us == 1 && k_us == 0) ? " ISO=PASS" : " ISO=FAIL", sizeof(out));
+            term_push(out, (g_r3_multi_pass && u_us == 1 && k_us == 0) ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "PFTEST") == 0) {
+            ring3_run_pf_probe();
+            if (g_r3_pf_pass) audit_append("SEC:R3_PF_CAUGHT");
+            char h[24];
+            kstrcpy(out, "PF_CR2=0x", sizeof(out)); kutoa(g_pf_cr2, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " ERR=0x", sizeof(out)); kutoa(g_pf_err, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " CNT=", sizeof(out)); kutoa(g_pf_count, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, g_r3_pf_pass ? 2 : 3);
+            term_push(g_r3_pf_pass ? "PFTEST=PASS (CPL=3 U/S=0 read killed, OS alive)" : "PFTEST=FAIL",
+                      g_r3_pf_pass ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "PS") == 0 || kstrcasecmp(cmd, "TOP") == 0) {
+            term_push("PID NAME         RING STATE   INFO", 5);
+            kstrcpy(out, "0   kernel       R0   READY   IRQ=", sizeof(out));
+            kutoa(g_pit_ticks, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+            term_push("1   compositor   R0   RUN     GOP 1280x720", 2);
+            kstrcpy(out, "2   r3_worker    R3   EXIT    SYS=", sizeof(out));
+            kutoa(g_r3_syscalls, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, g_r3_multi_pass ? 2 : 4);
+            kstrcpy(out, "3   r3_pf_probe  R3   KILLED  PF=", sizeof(out));
+            kutoa(g_pf_count, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, g_r3_pf_pass ? 3 : 4);
             return;
         }
         if (kstrcasecmp(cmd, "SPOT") == 0) {
@@ -2618,7 +2645,7 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, ry, buf, 0xBC8CFF, 1, (bw - 24) / 8); ry += 15;
     uint64_t up_s = g_pit_ticks / 100ULL;
     kstrcpy(buf, "NVMe:", sizeof(buf)); kstrcat(buf, g_nvme_id_ok ? "OK" : "NO", sizeof(buf));
-    kstrcat(buf, g_ring3_pass ? " | R3:OK" : " | R3:--", sizeof(buf));
+    kstrcat(buf, (g_r3_multi_pass && g_r3_pf_pass) ? " | R3+PF:OK" : (g_ring3_pass ? " | R3:OK" : " | R3:--"), sizeof(buf));
     kstrcat(buf, " | UP:", sizeof(buf)); kutoa(up_s, num, 10); kstrcat(buf, num, sizeof(buf)); kstrcat(buf, "s", sizeof(buf));
     kstrcat(buf, " | IRQ:", sizeof(buf)); kutoa(g_pit_ticks, num, 10); kstrcat(buf, num, sizeof(buf));
     bb_text(x + 14, ry, buf, 0x9ED0FF, 1, (bw - 24) / 8);
@@ -3012,6 +3039,8 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "App Store (254 Qasida Apps)", "",                0, WIN_APPS },
         { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
         { "RING3    (CPL=3 Syscall)",    "RING3",           1, -1 },
+        { "PFTEST   (#PF Containment)",  "PFTEST",          1, -1 },
+        { "PS       (Task Table)",       "PS",              1, -1 },
         { "MMUINFO  (CR0/CR3/CR4/EFER)", "MMUINFO",         1, -1 },
         { "BTINFO   (USB BT HCI)",       "BTINFO",          1, -1 },
         { "IDINFO   (Ed25519 Identity)", "IDINFO",          1, -1 },
@@ -3739,12 +3768,20 @@ static void moonos_kernel_main(void) {
     serial_puts(g_gdt_ready ? "GDT_TSS=OK\n" : "GDT_TSS=FAIL\n");
     idt_init_and_enable_pit();
     serial_puts(g_idt_ready ? "IDT_PIT_100HZ=OK\n" : "IDT_PIT_100HZ=FAIL\n");
-    ring3_install_syscall_gate();
+    ring3_install_gates();
     ring3_run_selftest();
     serial_puts(g_ring3_pass ? "RING3_TEST=PASS CPL=" : "RING3_TEST=FAIL CPL=");
     kutoa(g_r3_seen_cpl, num, 10); serial_puts(num);
     serial_puts(" ARG="); kutoa(g_r3_seen_arg, num, 10); serial_puts(num);
     serial_puts(" SYSCALLS="); kutoa(g_r3_syscalls, num, 10); serial_puts(num); serial_puts("\n");
+    serial_puts(g_r3_multi_pass ? "RING3_MULTI=PASS T=" : "RING3_MULTI=FAIL T=");
+    kutoa(g_r3_seen_ticks, num, 10); serial_puts(num);
+    serial_puts(" VAL="); kutoa(g_r3_user_val, num, 10); serial_puts(num); serial_puts("\n");
+    ring3_run_pf_probe();
+    if (g_r3_pf_pass) audit_append("SEC:R3_PF_CAUGHT");
+    serial_puts(g_r3_pf_pass ? "PF_ISOLATION=PASS CR2=0x" : "PF_ISOLATION=FAIL CR2=0x");
+    kutoa(g_pf_cr2, num, 16); serial_puts(num);
+    serial_puts(" ERR=0x"); kutoa(g_pf_err, num, 16); serial_puts(num); serial_puts("\n");
     serial_puts("XHCI_DEVS="); kutoa((uint64_t)g_xhci_dev_count, num, 10); serial_puts(num);
     serial_puts(g_xhci_kbd_ready ? " KBD=READY" : " KBD=NONE");
     serial_puts(g_xhci_mouse_ready ? " MOUSE=READY\n" : " MOUSE=NONE\n");
