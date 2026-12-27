@@ -188,6 +188,7 @@ static inline uint64_t rdtsc(void) {
 #include "xhci.h"
 #include "idt.h"
 #include "gdt_ring3.h"
+#include "elf64.h"
 #include "tcp_http.h"
 #include "nvme.h"
 #include "bt_hci.h"
@@ -2151,6 +2152,57 @@ static void exec_cmd(const char *line) {
             kstrcpy(out, "3   r3_pf_probe  R3   KILLED  PF=", sizeof(out));
             kutoa(g_pf_count, num, 10); kstrcat(out, num, sizeof(out));
             term_push(out, g_r3_pf_pass ? 3 : 4);
+            return;
+        }
+        if (kstrcasecmp(cmd, "RUNELF") == 0) {
+            if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
+            if (!arg1[0]) { term_push("Usage: RUNELF HELLO.ELF", 3); return; }
+            static uint8_t elf_raw[4096];
+            int n = fat32_read_file(arg1, (char *)elf_raw, sizeof(elf_raw));
+            if (n <= 0) { term_push("ERR: ELF file not found", 3); return; }
+            if (ring3_ensure_pages() != 0) { term_push("ERR: Ring-3 pages unavailable", 3); return; }
+            uint32_t entry_off = 0, loaded = 0;
+            int rc = elf64_load_into_user_page(elf_raw, (uint32_t)n, g_user_code_page, 4096, &entry_off, &loaded);
+            if (rc != 0) {
+                kstrcpy(out, "ELF64_REJECTED rc=", sizeof(out)); kitoa(rc, num); kstrcat(out, num, sizeof(out));
+                term_push(out, 3);
+                return;
+            }
+            g_r3_write_pending = 0;
+            g_r3_seen_sysno = g_r3_seen_arg = g_r3_seen_cpl = 0;
+            uint64_t pf_before = g_pf_count;
+            ring3_exec_entry_at(entry_off);
+            if (g_r3_write_pending) {
+                kstrcpy(out, "[R3] ", sizeof(out)); kstrcat(out, g_r3_write_buf, sizeof(out));
+                term_push(out, 5);
+                g_r3_write_pending = 0;
+            }
+            if (g_pf_count > pf_before) {
+                term_push("ELF64_KILLED (#PF violation)", 3);
+                return;
+            }
+            audit_append("EXEC:ELF64_RING3");
+            kstrcpy(out, "ELF64_RUN=PASS B=", sizeof(out)); kutoa(loaded, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " CPL=", sizeof(out)); kutoa(g_r3_seen_cpl, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " ARG=", sizeof(out)); kutoa(g_r3_seen_arg, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " WOK=", sizeof(out)); kutoa(g_r3_write_ok, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, (g_r3_seen_cpl == 3) ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "ELFTEST") == 0) {
+            uint8_t bad[64] = { 'N','O','E','L','F',0 };
+            uint32_t eo = 0, ld = 0;
+            int bad_rc = elf64_load_into_user_page(bad, sizeof(bad), g_user_code_page, 4096, &eo, &ld);
+            /* Test SYS_WRITE pointer validation against kernel address (must return -1 EFAULT!) */
+            uint64_t d0 = g_r3_write_denied;
+            g_r3_write_ptr = (uint64_t)(uintptr_t)&paging_init_kernel_pml4;
+            g_r3_write_len = 16;
+            int64_t wrc = r3_sys_write_c();
+            int ok = (bad_rc < 0 && wrc == -1 && g_r3_write_denied == d0 + 1);
+            kstrcpy(out, "ELFTEST=", sizeof(out)); kstrcat(out, ok ? "PASS" : "FAIL", sizeof(out));
+            kstrcat(out, " BAD_ELF=", sizeof(out)); kitoa(bad_rc, num); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " KBUF_WR=", sizeof(out)); kitoa(wrc, num); kstrcat(out, num, sizeof(out));
+            term_push(out, ok ? 2 : 3);
             return;
         }
         if (kstrcasecmp(cmd, "SPOT") == 0) {

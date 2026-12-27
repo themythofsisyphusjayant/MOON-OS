@@ -56,6 +56,12 @@ uint64_t g_r3_seen_cpl = 0;
 uint64_t g_r3_seen_ticks = 0;
 uint64_t g_r3_user_val = 0;
 uint64_t g_r3_fault_mode = 0;
+uint64_t g_r3_write_ptr = 0;
+uint64_t g_r3_write_len = 0;
+uint64_t g_r3_write_ok = 0;
+uint64_t g_r3_write_denied = 0;
+char     g_r3_write_buf[64];
+int      g_r3_write_pending = 0;
 uint64_t g_pf_count = 0;
 uint64_t g_pf_cr2 = 0;
 uint64_t g_pf_err = 0;
@@ -70,13 +76,34 @@ uint64_t g_r3_saved_rsi = 0;
 uint64_t g_r3_saved_rdi = 0;
 uint64_t g_r3_return_rip = 0;
 
+/* Strict Ring-3 user-pointer bounds check for SYS_WRITE (prevents kernel memory leak!) */
+int64_t r3_sys_write_c(void) {
+    uint64_t p = g_r3_write_ptr;
+    uint64_t n = g_r3_write_len;
+    if (n > 60) n = 60;
+    uint64_t c0 = (uint64_t)(uintptr_t)&g_user_code_page[0];
+    uint64_t s0 = (uint64_t)(uintptr_t)&g_user_stack_page[0];
+    int in_code  = (p >= c0 && p + n <= c0 + 4096ULL && p + n >= p);
+    int in_stack = (p >= s0 && p + n <= s0 + 4096ULL && p + n >= p);
+    if (!in_code && !in_stack) {
+        g_r3_write_denied++;
+        return -1; /* EFAULT: rejected kernel/out-of-bounds pointer! */
+    }
+    const char *src = (const char *)(uintptr_t)p;
+    for (uint64_t i = 0; i < n; i++) g_r3_write_buf[i] = src[i];
+    g_r3_write_buf[n] = 0;
+    g_r3_write_pending = 1;
+    g_r3_write_ok++;
+    return (int64_t)n;
+}
+
 extern void isr_syscall_stub(void);
 extern void isr_pf_stub(void);
 extern void gdt_reload_cs_ds(void);
 
 __asm__(
     ".text\n"
-    /* Multi-syscall int 0x80 stub: RAX=1 exits to Ring-0, RAX=2/3 return to CPL=3 via iretq */
+    /* Multi-syscall int 0x80 stub: RAX=1 exit, 2=get_ticks, 3=put_val, 4=write(ptr,len) */
     ".globl isr_syscall_stub\n"
     "isr_syscall_stub:\n"
     "  addq $1, g_r3_syscalls(%rip)\n"
@@ -84,6 +111,8 @@ __asm__(
     "  je 10f\n"
     "  cmpq $3, %rax\n"
     "  je 20f\n"
+    "  cmpq $4, %rax\n"
+    "  je 30f\n"
     /* Default / SYS_EXIT (RAX=1): unwind Ring-3 task cleanly back to Ring-0 */
     "  mov %rax, g_r3_seen_sysno(%rip)\n"
     "  mov %rdi, g_r3_seen_arg(%rip)\n"
@@ -96,6 +125,35 @@ __asm__(
     "20:\n" /* SYS_PUT_VAL(val=RDI): store user value, return 0 to CPL=3! */
     "  mov %rdi, g_r3_user_val(%rip)\n"
     "  xor %eax, %eax\n"
+    "  iretq\n"
+    "30:\n" /* SYS_WRITE(ptr=RDI, len=RSI): strict user-buffer copy -> return len or -1 */
+    "  mov %rdi, g_r3_write_ptr(%rip)\n"
+    "  mov %rsi, g_r3_write_len(%rip)\n"
+    "  push %rcx\n"
+    "  push %rdx\n"
+    "  push %rsi\n"
+    "  push %rdi\n"
+    "  push %r8\n"
+    "  push %r9\n"
+    "  push %r10\n"
+    "  push %r11\n"
+    "  mov $0x10, %ax\n"
+    "  mov %ax, %ds\n"
+    "  mov %ax, %es\n"
+    "  sub $32, %rsp\n"
+    "  call r3_sys_write_c\n"
+    "  add $32, %rsp\n"
+    "  mov $0x1B, %cx\n"
+    "  mov %cx, %ds\n"
+    "  mov %cx, %es\n"
+    "  pop %r11\n"
+    "  pop %r10\n"
+    "  pop %r9\n"
+    "  pop %r8\n"
+    "  pop %rdi\n"
+    "  pop %rsi\n"
+    "  pop %rdx\n"
+    "  pop %rcx\n"
     "  iretq\n"
 
     /* Hardware #PF (vector 14) stub: pops CPU error code, reads real CR2 */
@@ -200,6 +258,41 @@ static void ring3_exec_user(const uint8_t *code, uint32_t len, uint64_t fault_mo
     uint64_t ustack_top = ((uint64_t)(uintptr_t)&g_user_stack_page[0] + 4096ULL - 16ULL) & ~0xFULL;
     g_r3_fault_mode = fault_mode;
 
+    __asm__ volatile(
+        "cli\n"
+        "mov %%rsp, g_r3_saved_rsp(%%rip)\n"
+        "mov %%rbx, g_r3_saved_rbx(%%rip)\n"
+        "mov %%rbp, g_r3_saved_rbp(%%rip)\n"
+        "mov %%r12, g_r3_saved_r12(%%rip)\n"
+        "mov %%r13, g_r3_saved_r13(%%rip)\n"
+        "mov %%r14, g_r3_saved_r14(%%rip)\n"
+        "mov %%r15, g_r3_saved_r15(%%rip)\n"
+        "mov %%rsi, g_r3_saved_rsi(%%rip)\n"
+        "mov %%rdi, g_r3_saved_rdi(%%rip)\n"
+        "leaq 2f(%%rip), %%rax\n"
+        "mov %%rax, g_r3_return_rip(%%rip)\n"
+        "mov $0x1B, %%ax\n"
+        "mov %%ax, %%ds\n"
+        "mov %%ax, %%es\n"
+        "pushq $0x1B\n"
+        "pushq %0\n"
+        "pushq $0x002\n"
+        "pushq $0x23\n"
+        "pushq %1\n"
+        "iretq\n"
+        "2:\n"
+        "sti\n"
+        :
+        : "r"(ustack_top), "r"(ucode)
+        : "rax", "memory", "cc"
+    );
+    g_r3_fault_mode = 0;
+}
+
+static void ring3_exec_entry_at(uint32_t entry_off) {
+    uint64_t ucode = (uint64_t)(uintptr_t)&g_user_code_page[entry_off];
+    uint64_t ustack_top = ((uint64_t)(uintptr_t)&g_user_stack_page[0] + 4096ULL - 16ULL) & ~0xFULL;
+    g_r3_fault_mode = 1; /* Catch accidental/malicious Ring-3 faults safely */
     __asm__ volatile(
         "cli\n"
         "mov %%rsp, g_r3_saved_rsp(%%rip)\n"
