@@ -178,6 +178,15 @@ extern long long q_sched_next_pid(long long cur, long long s0, long long s1, lon
 extern long long q_dock_bounce_y(long long age_ticks);
 extern long long q_desktop_selftest(void);
 
+/* ---- Symbols compiled directly from uefi/qasida_sys.fg (11th Qasida module) ---- */
+extern long long q_sys_cap_check(long long rights, long long want, long long now_tick, long long exp_tick);
+extern long long q_elf_check_hdr(long long magic, long long cls, long long arch, long long phnum);
+extern long long q_fat_is_83_char(long long ch);
+extern long long q_fat_is_vault_prefix(long long c0, long long c1, long long c2);
+extern long long q_dns_valid_label_char(long long ch);
+extern long long q_dns_valid_port(long long port);
+extern long long q_sys_selftest(void);
+
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -1375,15 +1384,16 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=History Tab=Complete Esc=Close", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v26 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("10 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("MOON-OS v27 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("11 Freestanding Qasida modules | 300 Apps", 2);
         term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
         term_push("BitChat Noise XX + Ed25519 + Vault Seal", 2);
     } else if (kstrcasecmp(cmd, "QWM") == 0) {
-        int ok = (int)q_desktop_selftest();
-        g_qwm_pass = ok;
-        term_push(ok ? "QASIDA_WM=PASS MODULES=10 APPS=300" : "QASIDA_WM=FAIL", ok ? 2 : 3);
+        int wm_ok = (int)q_desktop_selftest();
+        int sys_ok = (int)q_sys_selftest();
+        g_qwm_pass = (wm_ok && sys_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS QASIDA_SYS=PASS MODULES=11" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
     } else if (kstrcasecmp(cmd, "TILE") == 0) {
         wm_tile_all();
         term_push("Tiled all windows (desktop_qasida.fg).", 2);
@@ -3295,7 +3305,7 @@ typedef struct {
     uint32_t col;
 } AppCard;
 
-static const AppCard g_app_cards[4][12] = {
+static const AppCard g_app_cards[6][12] = {
     { /* Tab 0: Core 24 */
         {"FIB(12)",     "FIB 12",       0x3B82F6}, {"PRIME(97)",  "PRIME 97",     0x10B981}, {"GCD(48,18)", "GCD 48 18",    0x6366F1},
         {"FACT(10)",    "FACT 10",      0xF59E0B}, {"COLLATZ(27)","COLLATZ 27",   0xEC4899}, {"CATALAN(6)", "CATALAN 6",    0x8B5CF6},
@@ -3319,17 +3329,29 @@ static const AppCard g_app_cards[4][12] = {
         {"PARTIT(8)",   "PARTITION 8",  0x06B6D4}, {"HYPOTSQ(5)", "HYPOTSQ 5",    0xF59E0B}, {"MILES(5)",   "MILES 5",      0xEC4899},
         {"POUNDS(10)",  "POUNDS 10",    0x22C55E}, {"DISCNT(200)","DISCOUNT 200", 0xF97316}, {"HANOI(8)",   "HANOI 8",      0x6366F1},
         {"FACTOR(91)",  "FACTOR 91",    0x14B8A6}, {"SUNNY(8)",   "SUNNY 8",      0xEF4444}, {"CKSUM(42)",  "CKSUM 42",     0xEAB308},
+    },
+    { /* Tab 4: Pack4 39 (Multiplicative Number Theory) */
+        {"LIOUV(12)",   "LIOUVILLE 12", 0x8B5CF6}, {"OMEGA(12)",  "PRIMEOMEGA 12",0x3B82F6}, {"BIGOM(12)",  "BIGOMEGA 12",  0x10B981},
+        {"SOPFR(12)",   "SOPFR 12",     0x06B6D4}, {"RADIC(12)",  "RADICAL 12",   0xF59E0B}, {"JORDN(12)",  "JORDANTOTIENT 12",0xEC4899},
+        {"DEDEK(12)",   "DEDEKINDPSI 12",0x22C55E},{"DIVCT(12)",  "DIVISORCOUNT 12",0xF97316},{"DIVSM(12)", "DIVISORSUM 12",0x6366F1},
+        {"GOLDB(28)",   "GOLDBACH 28",  0x14B8A6}, {"SIEVE(100)", "SIEVE 100",    0xEF4444}, {"MOBIUS(6)",  "MOBIUS 6",     0xEAB308},
+    },
+    { /* Tab 5: Pack5 37 (Figurate, Powers & Combinatorics -> 300 Total!) */
+        {"CUBOCT(3)",   "CUBOCTAHEDRAL 3",0x3B82F6},{"SQPYR(4)",  "SQUAREPYRAMID 4",0x10B981},{"SCHRO(4)",  "SCHROEDER 4",  0x8B5CF6},
+        {"DELAN(3)",    "DELANNOY 3",   0xF59E0B}, {"WOODL(4)",   "WOODALL 4",    0x06B6D4}, {"CULLN(4)",   "CULLEN 4",     0xEC4899},
+        {"CAROL(4)",    "CAROL 4",      0x22C55E}, {"KYNEA(4)",   "KYNEA 4",      0x14B8A6}, {"THABIT(4)",  "THABIT 4",     0xF97316},
+        {"SIGMA2(6)",   "SIGMA2 6",     0x6366F1}, {"TAU2(6)",    "TAU2 6",       0xEF4444}, {"CUBE_S(4)",  "CUBE_SUM 4",   0xEAB308},
     }
 };
 
 static void draw_apps_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x111625);
-    /* Top header + 4 category tabs */
+    /* Top header + 6 category tabs (covering all 300 native Qasida apps!) */
     bb_rect(x, y, bw, 32, 0x1A2138);
     bb_rect_alpha(x, y + 31, bw, 1, 0x58A6FF, 110);
-    const char *tabs[4] = { "Core 24", "Extra 40", "Pack2 60", "Pack3 100" };
-    int tw = (bw - 28) / 4;
-    for (int t = 0; t < 4; t++) {
+    const char *tabs[6] = { "Core", "Extra", "Pack2", "Pack3", "Pack4", "Pack5" };
+    int tw = (bw - 36) / 6;
+    for (int t = 0; t < 6; t++) {
         int tx = x + 8 + t * (tw + 4);
         int active = (g_apps_tab == t);
         bb_round_rect(tx, y + 6, tw, 20, 6, active ? 0x3B82F6 : 0x252D46, 255);
@@ -3889,6 +3911,27 @@ static void handle_char(char c) {
         g_dirty = 1;
         return;
     }
+    if (c == 20) { /* Ctrl+T smart-tiles all windows via Qasida */
+        g_menu_open = -1;
+        wm_tile_all();
+        return;
+    }
+    if (c == 14) { /* Ctrl+N cycles to next window */
+        g_menu_open = -1;
+        wm_next_window();
+        return;
+    }
+    if (c == 23) { /* Ctrl+W minimizes active window */
+        int top = g_zorder[NUM_WINDOWS - 1];
+        g_wins[top].minimized = 1;
+        g_dirty = 1;
+        return;
+    }
+    if (c == 2) { /* Ctrl+B opens Browser */
+        g_menu_open = -1;
+        wm_open(WIN_BROWSER);
+        return;
+    }
     if (g_spot_open) {
         if (c == '\r' || c == '\n') {
             if (c == '\n' && g_last_cr) { g_last_cr = 0; return; }
@@ -4116,8 +4159,8 @@ static void handle_mouse_click(int x, int y) {
         /* Interactive App Store tabs & clickable app cards */
         if (id == WIN_APPS) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
-            int tw = (bw - 28) / 4;
-            for (int t = 0; t < 4; t++) {
+            int tw = (bw - 36) / 6;
+            for (int t = 0; t < 6; t++) {
                 int tx = bx + 8 + t * (tw + 4);
                 if (q_hit_rect(x, y, tx, by + 6, tw, 20)) {
                     g_apps_tab = t;
@@ -4593,6 +4636,9 @@ static void moonos_kernel_main(void) {
     wm_focus(WIN_TERMINAL);
     g_qwm_pass = (int)q_desktop_selftest();
     serial_puts(g_qwm_pass ? "QASIDA_WM=PASS\r\n" : "QASIDA_WM=FAIL\r\n");
+    int qsys_ok = (int)q_sys_selftest();
+    serial_puts(qsys_ok ? "QASIDA_SYS=PASS\r\n" : "QASIDA_SYS=FAIL\r\n");
+    if (!qsys_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
     bitchat_init();
