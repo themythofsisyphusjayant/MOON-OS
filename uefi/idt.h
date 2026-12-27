@@ -48,6 +48,9 @@ static inline void idt_io_wait(void) {
 /* C body called from IRQ0 asm stub (SysV/MS safe: zero args!) */
 void isr_timer_c(void) {
     g_pit_ticks++;
+#ifdef MOONOS_SCHED_H
+    sched_irq_tick();
+#endif
     /* Send EOI to master PIC */
     idt_outb(0x20, 0x20);
 }

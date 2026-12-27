@@ -188,6 +188,7 @@ static inline uint64_t rdtsc(void) {
 
 #include "net.h"
 #include "xhci.h"
+#include "sched.h"
 #include "idt.h"
 #include "gdt_ring3.h"
 #include "elf64.h"
@@ -373,6 +374,8 @@ static uint64_t g_notes_saved_tick = 0;
 static int g_spot_open = 0;
 static char g_spot_query[32];
 static int g_spot_qlen = 0;
+static int g_sys_tab = 0; /* 0 = Overview, 1 = Tasks (Activity Monitor) */
+static int g_notes_is_elf = 0;
 
 /* ---- Terminal scrollback buffer ---- */
 #define TERM_LINES 34
@@ -2113,6 +2116,7 @@ static void exec_cmd(const char *line) {
         }
         if (kstrcasecmp(cmd, "RING3") == 0) {
             ring3_run_selftest();
+            g_sched_tasks[2].ticks++;
             uint64_t upte = 0, kpte = 0;
             paging_walk((uint64_t)(uintptr_t)&g_user_code_page[0], &upte);
             paging_walk((uint64_t)(uintptr_t)&paging_init_kernel_pml4, &kpte);
@@ -2132,6 +2136,7 @@ static void exec_cmd(const char *line) {
         }
         if (kstrcasecmp(cmd, "PFTEST") == 0) {
             ring3_run_pf_probe();
+            g_sched_tasks[3].ticks++;
             if (g_r3_pf_pass) audit_append("SEC:R3_PF_CAUGHT");
             char h[24];
             kstrcpy(out, "PF_CR2=0x", sizeof(out)); kutoa(g_pf_cr2, h, 16); kstrcat(out, h, sizeof(out));
@@ -2156,6 +2161,19 @@ static void exec_cmd(const char *line) {
             term_push(out, g_r3_pf_pass ? 3 : 4);
             return;
         }
+        if (kstrcasecmp(cmd, "SCHED") == 0) {
+            kstrcpy(out, "SCHED=RR_100HZ SLICE=50ms CTX_SW=", sizeof(out));
+            kutoa(g_sched_ctx_sw, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " CUR=", sizeof(out));
+            kutoa(g_sched_cur_pid, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+            kstrcpy(out, "T0=", sizeof(out)); kutoa(g_sched_tasks[0].ticks, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " T1=", sizeof(out)); kutoa(g_sched_tasks[1].ticks, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " T2=", sizeof(out)); kutoa(g_sched_tasks[2].ticks, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " T3=", sizeof(out)); kutoa(g_sched_tasks[3].ticks, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 5);
+            return;
+        }
         if (kstrcasecmp(cmd, "RUNELF") == 0) {
             if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
             if (!arg1[0]) { term_push("Usage: RUNELF HELLO.ELF", 3); return; }
@@ -2174,6 +2192,7 @@ static void exec_cmd(const char *line) {
             g_r3_seen_sysno = g_r3_seen_arg = g_r3_seen_cpl = 0;
             uint64_t pf_before = g_pf_count;
             ring3_exec_entry_at(entry_off);
+            g_sched_tasks[2].ticks++;
             if (g_r3_write_pending) {
                 kstrcpy(out, "[R3] ", sizeof(out)); kstrcat(out, g_r3_write_buf, sizeof(out));
                 term_push(out, 5);
@@ -2508,10 +2527,20 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
                 if (idx_row == g_finder_sel) {
                     bb_round_rect(lx + 6, row_y - 3, lw - 12, 18, 4, 0xD97706, 175);
                 }
-                bb_rect(lx + 13, row_y, 10, 11, 0xFCD34D);
-                bb_text(lx + 30, row_y + 1, g_disk_entries[i].name, 0xFFFFFF, 1, (lw - 92) / 8);
-                char sz[16]; kutoa(g_disk_entries[i].size, sz, 10); kstrcat(sz, "B", sizeof(sz));
-                bb_text(lx + lw - 52, row_y + 1, sz, 0xFDBA74, 1, 0);
+                int fnlen = (int)kstrlen(g_disk_entries[i].name);
+                int is_elf = (fnlen >= 4 && g_disk_entries[i].name[fnlen - 4] == '.' &&
+                              (g_disk_entries[i].name[fnlen - 3] == 'E' || g_disk_entries[i].name[fnlen - 3] == 'e') &&
+                              (g_disk_entries[i].name[fnlen - 2] == 'L' || g_disk_entries[i].name[fnlen - 2] == 'l') &&
+                              (g_disk_entries[i].name[fnlen - 1] == 'F' || g_disk_entries[i].name[fnlen - 1] == 'f'));
+                bb_rect(lx + 13, row_y, 10, 11, is_elf ? 0x34D399 : 0xFCD34D);
+                bb_text(lx + 30, row_y + 1, g_disk_entries[i].name, is_elf ? 0x6EE7B7 : 0xFFFFFF, 1, (lw - 92) / 8);
+                if (is_elf) {
+                    bb_round_rect(lx + lw - 44, row_y - 1, 34, 13, 3, 0x15803D, 235);
+                    bb_text(lx + lw - 39, row_y + 2, "RUN", 0xFFFFFF, 1, 0);
+                } else {
+                    char sz[16]; kutoa(g_disk_entries[i].size, sz, 10); kstrcat(sz, "B", sizeof(sz));
+                    bb_text(lx + lw - 52, row_y + 1, sz, 0xFDBA74, 1, 0);
+                }
                 row_y += 22;
                 idx_row++;
             }
@@ -2583,12 +2612,12 @@ static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
         bb_text(x + 14, y + 32, "or click [Edit] below to write NOTE.TXT", 0x8B949E, 1, (bw - 24) / 8);
     } else {
         int saved_flash = (g_notes_saved_tick > 0 && g_pit_ticks - g_notes_saved_tick < 120ULL);
-        bb_rect(x, y, bw, 24, g_notes_sealed ? 0x3F1215 : (g_notes_is_edit ? 0x26293B : (g_notes_is_disk ? 0x332615 : 0x252834)));
+        bb_rect(x, y, bw, 24, g_notes_sealed ? 0x3F1215 : (g_notes_is_elf ? 0x0F2F23 : (g_notes_is_edit ? 0x26293B : (g_notes_is_disk ? 0x332615 : 0x252834))));
         const char *title = g_notes_is_edit ? "NOTE.TXT" : (g_notes_is_disk ? g_notes_disk_name : g_inodes[g_notes_inode].name);
-        bb_text(x + 12, y + 8, title, g_notes_sealed ? 0xFF7B72 : (g_notes_is_edit ? 0x93C5FD : (g_notes_is_disk ? 0xFCD34D : 0xFFD866)), 1, (bw - 120) / 8);
-        const char *badge = g_notes_sealed ? "VAULT SEALED" : (saved_flash ? "SAVED DISK" : (g_notes_is_edit ? (g_notes_focus ? "EDITING" : "DRAFT") : (g_notes_is_disk ? "NVMe FAT32" : "RAMFS")));
+        bb_text(x + 12, y + 8, title, g_notes_sealed ? 0xFF7B72 : (g_notes_is_elf ? 0x6EE7B7 : (g_notes_is_edit ? 0x93C5FD : (g_notes_is_disk ? 0xFCD34D : 0xFFD866))), 1, (bw - 120) / 8);
+        const char *badge = g_notes_sealed ? "VAULT SEALED" : (g_notes_is_elf ? "ELF64 RING-3" : (saved_flash ? "SAVED DISK" : (g_notes_is_edit ? (g_notes_focus ? "EDITING" : "DRAFT") : (g_notes_is_disk ? "NVMe FAT32" : "RAMFS"))));
         int bdw = (int)kstrlen(badge) * 8 + 10;
-        uint32_t bdc = g_notes_sealed ? 0xB91C1C : (saved_flash ? 0x15803D : (g_notes_is_edit ? (g_notes_focus ? 0xD97706 : 0x2563EB) : (g_notes_is_disk ? 0xB45309 : 0x1D4ED8)));
+        uint32_t bdc = g_notes_sealed ? 0xB91C1C : (g_notes_is_elf ? 0x15803D : (saved_flash ? 0x15803D : (g_notes_is_edit ? (g_notes_focus ? 0xD97706 : 0x2563EB) : (g_notes_is_disk ? 0xB45309 : 0x1D4ED8))));
         bb_round_rect(x + bw - bdw - 8, y + 4, bdw, 16, 4, bdc, 235);
         bb_text(x + bw - bdw - 3, y + 8, badge, 0xFFFFFF, 1, 0);
 
@@ -2635,11 +2664,64 @@ static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
 
 static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x161B26);
+    /* Top clickable tab bar: [Overview] [Tasks] */
+    int tw = (bw - 24) / 2;
+    const char *stabs[2] = { "Overview", "Tasks" };
+    for (int t = 0; t < 2; t++) {
+        int tx = x + 10 + t * (tw + 4);
+        int active = (g_sys_tab == t);
+        bb_round_rect(tx, y + 6, tw, 18, 5, active ? 0x6D28D9 : 0x22293D, 255);
+        int lw = (int)kstrlen(stabs[t]) * 8;
+        bb_text(tx + (tw - lw) / 2, y + 11, stabs[t], active ? 0xFFFFFF : 0x9CA8C2, 1, 0);
+    }
     char buf[64], num[24];
-    int ry = y + 14;
-    bb_text(x + 14, ry, "MOON-OS x86_64 UEFI", 0xFFFFFF, 1, (bw - 24) / 8); ry += 18;
-    kstrcpy(buf, "CPU: ", sizeof(buf)); kstrcat(buf, g_boot.cpu_vendor, sizeof(buf));
-    bb_text(x + 14, ry, buf, 0x9ED0FF, 1, (bw - 24) / 8); ry += 16;
+    int ry = y + 30;
+    if (g_sys_tab == 1) {
+        bb_text(x + 12, ry, "ACTIVITY MONITOR (100Hz RR)", 0xC4B5FD, 1, (bw - 24) / 8); ry += 16;
+        bb_rect_alpha(x + 10, ry - 2, bw - 20, 1, 0x8B5CF6, 120); ry += 4;
+        uint64_t total_t = g_sched_tasks[0].ticks + g_sched_tasks[1].ticks;
+        if (total_t == 0) total_t = 1;
+        const char *stname[4] = { "RDY", "RUN", "EXT", "KIL" };
+        const uint32_t stcol[4] = { 0x60A5FA, 0x34D399, 0x94A3B8, 0xF87171 };
+        for (int i = 0; i < SCHED_MAX_TASKS; i++) {
+            SchedTask *tk = &g_sched_tasks[i];
+            uint32_t st = tk->state < 4 ? tk->state : 0;
+            kstrcpy(buf, "P", sizeof(buf)); kutoa((uint64_t)i, num, 10); kstrcat(buf, num, sizeof(buf));
+            kstrcat(buf, " ", sizeof(buf)); kstrcat(buf, tk->name, sizeof(buf));
+            bb_text(x + 12, ry, buf, 0xE6EDF3, 1, 14);
+            bb_text(x + 132, ry, tk->ring == 3 ? "R3" : "R0", tk->ring == 3 ? 0xFBBF24 : 0x93C5FD, 1, 0);
+            bb_text(x + 158, ry, stname[st], stcol[st], 1, 0);
+            kutoa(tk->ticks, num, 10);
+            bb_text(x + 194, ry, num, 0xD0D8E8, 1, 8);
+            ry += 13;
+            int bar_w = bw - 28;
+            bb_round_rect(x + 12, ry, bar_w, 7, 3, 0x22293D, 255);
+            int fill = 0;
+            if (i < 2) fill = (int)((tk->ticks * (uint64_t)bar_w) / total_t);
+            else if (i == 2 && g_r3_syscalls > 0) fill = 28;
+            else if (i == 3 && g_pf_count > 0) fill = 18;
+            if (fill > bar_w) fill = bar_w;
+            if (fill < 4 && (i < 2 || g_r3_syscalls > 0)) fill = 4;
+            if (fill > 0) bb_round_rect(x + 12, ry, fill, 7, 3, stcol[st], 235);
+            ry += 16;
+        }
+        ry += 4;
+        bb_rect_alpha(x + 10, ry - 2, bw - 20, 1, 0xFFFFFF, 30); ry += 6;
+        kstrcpy(buf, "CTX_SW: ", sizeof(buf)); kutoa(g_sched_ctx_sw, num, 10); kstrcat(buf, num, sizeof(buf));
+        kstrcat(buf, "  CUR: P", sizeof(buf)); kutoa(g_sched_cur_pid, num, 10); kstrcat(buf, num, sizeof(buf));
+        bb_text(x + 12, ry, buf, 0x7EE787, 1, (bw - 24) / 8); ry += 16;
+        kstrcpy(buf, "SYS: ", sizeof(buf)); kutoa(g_r3_syscalls, num, 10); kstrcat(buf, num, sizeof(buf));
+        kstrcat(buf, "  PF: ", sizeof(buf)); kutoa(g_pf_count, num, 10); kstrcat(buf, num, sizeof(buf));
+        kstrcat(buf, "  EXC: ", sizeof(buf)); kutoa(g_cpu_exceptions, num, 10); kstrcat(buf, num, sizeof(buf));
+        bb_text(x + 12, ry, buf, 0x9ED0FF, 1, (bw - 24) / 8); ry += 16;
+        kstrcpy(buf, "CR3_A: 0x", sizeof(buf)); kutoa(g_k_cr3, num, 16); kstrcat(buf, num, sizeof(buf));
+        bb_text(x + 12, ry, buf, 0xFCD34D, 1, (bw - 24) / 8); ry += 15;
+        kstrcpy(buf, "CR3_B: 0x", sizeof(buf)); kutoa(g_proc_b_cr3, num, 16); kstrcat(buf, num, sizeof(buf));
+        bb_text(x + 12, ry, buf, g_cr3_iso_pass ? 0x34D399 : 0xF87171, 1, (bw - 24) / 8);
+        return;
+    }
+    bb_text(x + 14, ry, "CPU: ", 0x9ED0FF, 1, 0);
+    bb_text(x + 54, ry, g_boot.cpu_vendor, 0x9ED0FF, 1, (bw - 68) / 8); ry += 15;
 
     kstrcpy(buf, "GOP: ", sizeof(buf));
     kutoa(g_boot.fb_width, num, 10); kstrcat(buf, num, sizeof(buf));
@@ -3102,7 +3184,9 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Vault & System Monitor",      "",                0, WIN_SYSTEM },
         { "BitChat (E2EE Mesh)",         "",                0, WIN_BITCHAT },
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
-        { "App Store (254 Qasida Apps)", "",                0, WIN_APPS },
+        { "App Store (263 Qasida Apps)", "",                0, WIN_APPS },
+        { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
+        { "CR3ISO   (Per-Proc CR3)",     "CR3ISO",          1, -1 },
         { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
         { "RING3    (CPL=3 Syscall)",    "RING3",           1, -1 },
         { "PFTEST   (#PF Containment)",  "PFTEST",          1, -1 },
@@ -3520,7 +3604,7 @@ static void handle_mouse_click(int x, int y) {
                     if (q_hit_rect(x, y, bx0, ay + 3, btw, 18)) {
                         if (bi == 0) {
                             if (!g_notes_is_edit) {
-                                g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_focus = 1;
+                                g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_is_elf = 0; g_notes_focus = 1;
                             } else {
                                 g_notes_focus = !g_notes_focus;
                             }
@@ -3530,7 +3614,7 @@ static void handle_mouse_click(int x, int y) {
                         } else {
                             g_notes_edit_buf[0] = 0;
                             g_notes_edit_len = 0;
-                            g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_focus = 1;
+                            g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_is_elf = 0; g_notes_focus = 1;
                         }
                         g_dirty = 1;
                         return;
@@ -3575,7 +3659,20 @@ static void handle_mouse_click(int x, int y) {
                 }
             }
         }
-        /* Finder sidebar toggle (RAMFS vs NVMe Disk) & row click -> open directory or view file in Notes */
+        /* Vault & System Activity Monitor tab bar: [Overview] [Tasks] */
+        if (id == WIN_SYSTEM) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
+            int tw = (bw - 24) / 2;
+            for (int t = 0; t < 2; t++) {
+                int tx = bx + 10 + t * (tw + 4);
+                if (q_hit_rect(x, y, tx, by + 6, tw, 18)) {
+                    g_sys_tab = t;
+                    g_dirty = 1;
+                    return;
+                }
+            }
+        }
+        /* Finder sidebar toggle (RAMFS vs NVMe Disk) & row click -> open directory, run .ELF in Ring-3, or view file in Notes */
         if (id == WIN_FINDER) {
             int bx = w->x + 1, by = w->y + 29;
             if (q_hit_rect(x, y, bx + 6, by + 26, 96, 16)) {
@@ -3593,6 +3690,33 @@ static void handle_mouse_click(int x, int y) {
                     if (target >= 0 && target < g_disk_count) {
                         g_finder_sel = target;
                         kstrcpy(g_notes_disk_name, g_disk_entries[target].name, sizeof(g_notes_disk_name));
+                        /* Click-to-run standalone ELF64 binaries inside Ring-3 from Finder NVMe Disk */
+                        size_t nlen = kstrlen(g_notes_disk_name);
+                        if (nlen >= 4 && kstrcasecmp(g_notes_disk_name + nlen - 4, ".ELF") == 0) {
+                            char cmdline[64];
+                            kstrcpy(cmdline, "RUNELF ", sizeof(cmdline));
+                            kstrcat(cmdline, g_notes_disk_name, sizeof(cmdline));
+                            int prev_cnt = g_term_count;
+                            exec_cmd(cmdline);
+                            g_notes_disk_buf[0] = 0;
+                            int start = (prev_cnt < g_term_count) ? prev_cnt : (g_term_count > 3 ? g_term_count - 3 : 0);
+                            if (start + 1 < g_term_count && g_term_lines[start][0] == '>') start++;
+                            for (int li = start; li < g_term_count; li++) {
+                                kstrcat(g_notes_disk_buf, g_term_lines[li], sizeof(g_notes_disk_buf));
+                                if (li + 1 < g_term_count) kstrcat(g_notes_disk_buf, "\n", sizeof(g_notes_disk_buf));
+                            }
+                            if (!g_notes_disk_buf[0]) {
+                                kstrcpy(g_notes_disk_buf, "ELF64 executed via RUNELF.", sizeof(g_notes_disk_buf));
+                            }
+                            g_notes_is_elf = 1;
+                            g_notes_sealed = 0;
+                            g_notes_is_disk = 1;
+                            g_notes_is_edit = 0;
+                            g_notes_focus = 0;
+                            wm_open(WIN_NOTES);
+                            g_dirty = 1;
+                            return;
+                        }
                         /* PERFECT_OS_PLAN: Gate Vault private key file behind capability check! */
                         if (kstrcasecmp(g_notes_disk_name, "ID_KEY.BIN") == 0) {
                             audit_append("SEC:KEY_ACCESS_DENIED");
@@ -3603,6 +3727,7 @@ static void handle_mouse_click(int x, int y) {
                                 "into Notes or Finder preview.\n"
                                 "Logged: SEC:KEY_ACCESS_DENIED",
                                 sizeof(g_notes_disk_buf));
+                            g_notes_is_elf = 0;
                             g_notes_sealed = 1;
                             g_notes_is_disk = 1;
                             g_notes_is_edit = 0; g_notes_focus = 0;
@@ -3611,6 +3736,7 @@ static void handle_mouse_click(int x, int y) {
                             g_dirty = 1;
                             return;
                         }
+                        g_notes_is_elf = 0;
                         g_notes_sealed = 0;
                         static char raw[512];
                         int n = fat32_read_file(g_notes_disk_name, raw, sizeof(raw));
@@ -3644,7 +3770,7 @@ static void handle_mouse_click(int x, int y) {
                     if (cur == target) {
                         g_finder_sel = cur;
                         if (g_inodes[i].type == FS_TYPE_DIR) g_cwd = i;
-                        else { g_notes_sealed = 0; g_notes_is_disk = 0; g_notes_is_edit = 0; g_notes_focus = 0; g_notes_inode = i; wm_open(WIN_NOTES); }
+                        else { g_notes_is_elf = 0; g_notes_sealed = 0; g_notes_is_disk = 0; g_notes_is_edit = 0; g_notes_focus = 0; g_notes_inode = i; wm_open(WIN_NOTES); }
                         g_dirty = 1;
                         break;
                     }
