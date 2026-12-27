@@ -135,4 +135,73 @@ static int paging_mark_user_4k(uint64_t va) {
     return 0;
 }
 
+/* Per-process isolated CR3 address space proof:
+ * Same VA resolves to g_proc_a_page under Process A CR3 (g_k_cr3)
+ * and to g_proc_b_page under Process B CR3 (g_proc_b_cr3)! */
+static uint64_t g_proc_b_pml4[512] __attribute__((aligned(4096)));
+static uint64_t g_proc_b_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t g_proc_b_pd[512]   __attribute__((aligned(4096)));
+static uint64_t g_proc_b_pt[512]   __attribute__((aligned(4096)));
+static uint8_t  g_proc_a_page[4096] __attribute__((aligned(4096)));
+static uint8_t  g_proc_b_page[4096] __attribute__((aligned(4096)));
+
+static uint64_t g_proc_b_cr3 = 0;
+static uint64_t g_cr3_val_a = 0;
+static uint64_t g_cr3_val_b = 0;
+static uint64_t g_cr3_val_a2 = 0;
+static int      g_cr3_iso_pass = 0;
+
+static int paging_test_per_process_cr3(void) {
+    if (!g_paging_ready) return -1;
+    uint64_t va_a = (uint64_t)(uintptr_t)&g_proc_a_page[0];
+    uint64_t pa_b = (uint64_t)(uintptr_t)&g_proc_b_page[0];
+    if (va_a >= (4ULL << 30) || pa_b >= (4ULL << 30)) return -2;
+
+    uint64_t pdpt_i = (va_a >> 30) & 0x3U;
+    uint64_t pd_i   = (va_a >> 21) & 0x1FFU;
+    uint64_t pt_i   = (va_a >> 12) & 0x1FFU;
+
+    /* Clone PML4 -> PDPT -> PD -> PT for Process B */
+    for (int i = 0; i < 512; i++) g_proc_b_pml4[i] = g_k_pml4[i];
+    for (int i = 0; i < 512; i++) g_proc_b_pdpt[i] = g_k_pdpt[i];
+    for (int i = 0; i < 512; i++) g_proc_b_pd[i]   = g_k_pd[pdpt_i][i];
+
+    uint64_t pde = g_k_pd[pdpt_i][pd_i];
+    if (pde & (1ULL << 7)) {
+        uint64_t base_2m = va_a & ~0x1FFFFFULL;
+        for (int i = 0; i < 512; i++) {
+            g_proc_b_pt[i] = (base_2m + ((uint64_t)i << 12)) | 0x03ULL;
+        }
+    } else {
+        uint64_t *src_pt = (uint64_t *)(uintptr_t)(pde & 0x000FFFFFFFFFF000ULL);
+        for (int i = 0; i < 512; i++) g_proc_b_pt[i] = src_pt[i];
+    }
+    /* Remap ONLY va_a in Process B's PT to point to physical pa_b! */
+    g_proc_b_pt[pt_i] = pa_b | 0x03ULL;
+    g_proc_b_pd[pd_i] = ((uint64_t)(uintptr_t)g_proc_b_pt) | 0x03ULL;
+    g_proc_b_pdpt[pdpt_i] = ((uint64_t)(uintptr_t)g_proc_b_pd) | 0x03ULL;
+    g_proc_b_pml4[0] = ((uint64_t)(uintptr_t)g_proc_b_pdpt) | 0x03ULL;
+    g_proc_b_cr3 = (uint64_t)(uintptr_t)g_proc_b_pml4;
+
+    volatile uint64_t *alias = (volatile uint64_t *)(uintptr_t)va_a;
+    /* Write magic A under Process A CR3 */
+    *alias = 0xA1A1A1A155AA1122ULL;
+    g_cr3_val_a = *alias;
+
+    /* Switch CR3 live to Process B, write magic B at the EXACT SAME virtual address! */
+    __asm__ volatile("cli\n mov %0, %%cr3" : : "r"(g_proc_b_cr3) : "memory");
+    *alias = 0xB2B2B2B2CC334455ULL;
+    g_cr3_val_b = *alias;
+
+    /* Switch CR3 back to Process A and confirm magic A is completely untouched! */
+    __asm__ volatile("mov %0, %%cr3\n sti" : : "r"(g_k_cr3) : "memory");
+    g_cr3_val_a2 = *alias;
+
+    g_cr3_iso_pass = (g_k_cr3 != g_proc_b_cr3 &&
+                      g_cr3_val_a  == 0xA1A1A1A155AA1122ULL &&
+                      g_cr3_val_b  == 0xB2B2B2B2CC334455ULL &&
+                      g_cr3_val_a2 == 0xA1A1A1A155AA1122ULL);
+    return g_cr3_iso_pass ? 0 : -3;
+}
+
 #endif

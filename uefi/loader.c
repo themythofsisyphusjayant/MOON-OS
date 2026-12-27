@@ -139,15 +139,17 @@ static const char *const g_pack3_app_names[100] = {
     "VOWEL", "PASCAL", "HANOI", "QUADRATIC", "SCORES"
 };
 
-/* ---- Symbols compiled directly from uefi/apps_pack4.fg (30 more apps -> 254 total) ---- */
+/* ---- Symbols compiled directly from uefi/apps_pack4.fg (39 apps -> 263 total) ---- */
 extern long long q_app_pack4(long long id, long long n);
-static const char *const g_pack4_app_names[30] = {
+static const char *const g_pack4_app_names[39] = {
     "GOLDBACH", "SIEVE", "SUM1N", "PRODN", "COLSUM",
     "DICEHASH", "MULTCOUNT", "TRICHECK", "PYTHAGCHECK", "ISPERFECT",
     "ISDEFICIENT", "ISABUNDANT", "COUNTDIV", "SUMDIV", "NEXTPRIME",
     "PREVPRIME", "ISPAL2", "BITCOUNT", "PARITY", "POW2",
     "LOG2", "LOG10", "FIBMOD", "TRISQ", "HEXPYR",
-    "PENTPYR", "SQUAREFREE", "MOBIUS", "CARMICHAEL", "ISPRIME2"
+    "PENTPYR", "SQUAREFREE", "MOBIUS", "CARMICHAEL", "ISPRIME2",
+    "LIOUVILLE", "PRIMEOMEGA", "BIGOMEGA", "SOPFR", "RADICAL",
+    "JORDANTOTIENT", "DEDEKINDPSI", "DIVISORCOUNT", "DIVISORSUM"
 };
 
 static int hex_nibble(char c) {
@@ -2067,8 +2069,8 @@ static void exec_cmd(const char *line) {
                 return;
             }
         }
-        /* Dispatch any of the 30 pack4 native Qasida apps directly by name! */
-        for (int aid = 0; aid < 30; aid++) {
+        /* Dispatch any of the 39 pack4 native Qasida apps directly by name! */
+        for (int aid = 0; aid < 39; aid++) {
             if (kstrcasecmp(cmd, g_pack4_app_names[aid]) == 0) {
                 long long n = katoi(arg1);
                 long long r = q_app_pack4((long long)aid, n);
@@ -2203,6 +2205,18 @@ static void exec_cmd(const char *line) {
             kstrcat(out, " BAD_ELF=", sizeof(out)); kitoa(bad_rc, num); kstrcat(out, num, sizeof(out));
             kstrcat(out, " KBUF_WR=", sizeof(out)); kitoa(wrc, num); kstrcat(out, num, sizeof(out));
             term_push(out, ok ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "CR3ISO") == 0) {
+            paging_test_per_process_cr3();
+            char h[24];
+            kstrcpy(out, "CR3_A=0x", sizeof(out)); kutoa(g_k_cr3, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " CR3_B=0x", sizeof(out)); kutoa(g_proc_b_cr3, h, 16); kstrcat(out, h, sizeof(out));
+            term_push(out, 2);
+            kstrcpy(out, "CR3_ISO=", sizeof(out)); kstrcat(out, g_cr3_iso_pass ? "PASS" : "FAIL", sizeof(out));
+            kstrcat(out, " A=0x", sizeof(out)); kutoa((uint32_t)(g_cr3_val_a2 >> 32), h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " B=0x", sizeof(out)); kutoa((uint32_t)(g_cr3_val_b >> 32), h, 16); kstrcat(out, h, sizeof(out));
+            term_push(out, g_cr3_iso_pass ? 2 : 3);
             return;
         }
         if (kstrcasecmp(cmd, "SPOT") == 0) {
@@ -2693,7 +2707,7 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, ry, buf, 0xD0D8E8, 1, (bw - 24) / 8); ry += 15;
     kstrcpy(buf, "ID:", sizeof(buf)); kstrcat(buf, g_id_src, sizeof(buf));
     kstrcat(buf, g_has_rdrand ? " RNG:HW" : " RNG:TSC", sizeof(buf));
-    kstrcat(buf, " | 254+ Apps", sizeof(buf));
+    kstrcat(buf, " | 263+ Apps", sizeof(buf));
     bb_text(x + 14, ry, buf, 0xBC8CFF, 1, (bw - 24) / 8); ry += 15;
     uint64_t up_s = g_pit_ticks / 100ULL;
     kstrcpy(buf, "NVMe:", sizeof(buf)); kstrcat(buf, g_nvme_id_ok ? "OK" : "NO", sizeof(buf));
@@ -3115,7 +3129,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         }
     }
     const char *const *lists[4] = { g_extra_app_names, g_pack2_app_names, g_pack3_app_names, g_pack4_app_names };
-    const int lens[4] = { 40, 60, 100, 30 };
+    const int lens[4] = { 40, 60, 100, 39 };
     for (int l = 0; l < 4 && n < max_out; l++) {
         for (int i = 0; i < lens[l] && n < max_out; i++) {
             if (spot_ci_contains(lists[l][i], q)) {
@@ -3793,7 +3807,7 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_BITCHAT]  = (Window){ 912, 174, 344, 284, 912, 174, 344, 284, 280, 180, 0, 0, 0, "BitChat" };
     g_wins[WIN_NOTES]    = (Window){ 912, 470, 344, 156, 912, 470, 344, 156, 260, 130, 0, 0, 0, "Notes" };
     g_wins[WIN_BROWSER]  = (Window){ 440, 110, 440, 320, 440, 110, 440, 320, 300, 200, 1, 0, 0, "Browser" };
-    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (254)" };
+    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (263)" };
     wm_focus(WIN_TERMINAL);
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
@@ -3834,6 +3848,9 @@ static void moonos_kernel_main(void) {
     serial_puts(g_r3_pf_pass ? "PF_ISOLATION=PASS CR2=0x" : "PF_ISOLATION=FAIL CR2=0x");
     kutoa(g_pf_cr2, num, 16); serial_puts(num);
     serial_puts(" ERR=0x"); kutoa(g_pf_err, num, 16); serial_puts(num); serial_puts("\n");
+    paging_test_per_process_cr3();
+    serial_puts(g_cr3_iso_pass ? "CR3_ISO=PASS CR3_B=0x" : "CR3_ISO=FAIL CR3_B=0x");
+    kutoa(g_proc_b_cr3, num, 16); serial_puts(num); serial_puts("\n");
     serial_puts("XHCI_DEVS="); kutoa((uint64_t)g_xhci_dev_count, num, 10); serial_puts(num);
     serial_puts(g_xhci_kbd_ready ? " KBD=READY" : " KBD=NONE");
     serial_puts(g_xhci_mouse_ready ? " MOUSE=READY\n" : " MOUSE=NONE\n");

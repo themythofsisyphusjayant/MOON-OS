@@ -188,7 +188,105 @@ fn q_app_pack4(id: int, n: int) -> int {
   if id == 27 { return p4_mobius(n); }                               // MOBIUS
   if id == 28 { if n > 2 && p4_is_prime(n) == 0 && p4_squarefree(n) == 1 && (n % 2 == 1) { return 1; } return 0; } // CARMICHAEL_CAND
   if id == 29 { if n > 0 && p4_count_divisors(n) == 2 { return 1; } return 0; } // ISPRIME2
+  // 30..38: Daily-ten 27 Dec 2026 multiplicative number-theory apps (MOBIUS already at id 27!)
+  if id == 30 { return p4_liouville(n); }                            // LIOUVILLE
+  if id == 31 { return p4_omega(n, 0); }                             // PRIMEOMEGA (distinct)
+  if id == 32 { return p4_omega(n, 1); }                             // BIGOMEGA (with mult)
+  if id == 33 { return p4_sopfr(n); }                                // SOPFR
+  if id == 34 { return p4_radical(n); }                              // RADICAL
+  if id == 35 { return p4_jordan2(n); }                              // JORDANTOTIENT (J_2)
+  if id == 36 { return p4_dedekind_psi(n); }                         // DEDEKINDPSI
+  if id == 37 { return p4_count_divisors(n); }                       // DIVISORCOUNT
+  if id == 38 { return p4_sum_divisors(n); }                         // DIVISORSUM
   return -1;
+}
+
+fn p4_omega(n: int, with_mult: int) -> int {
+  if n <= 1 { return 0; }
+  let mut x = n;
+  let mut c = 0;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      if with_mult == 0 {
+        c = c + 1;
+        while x % d == 0 { x = x / d; }
+      } else {
+        while x % d == 0 { x = x / d; c = c + 1; }
+      }
+    }
+    d = d + 1;
+  }
+  if x > 1 { c = c + 1; }
+  return c;
+}
+
+fn p4_liouville(n: int) -> int {
+  if n <= 0 { return 0; }
+  if p4_omega(n, 1) % 2 == 0 { return 1; }
+  return -1;
+}
+
+fn p4_sopfr(n: int) -> int {
+  if n <= 1 { return 0; }
+  let mut x = n;
+  let mut s = 0;
+  let mut d = 2;
+  while d * d <= x {
+    while x % d == 0 { s = s + d; x = x / d; }
+    d = d + 1;
+  }
+  if x > 1 { s = s + x; }
+  return s;
+}
+
+fn p4_radical(n: int) -> int {
+  if n <= 0 { return 0; }
+  if n == 1 { return 1; }
+  let mut x = n;
+  let mut r = 1;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      r = r * d;
+      while x % d == 0 { x = x / d; }
+    }
+    d = d + 1;
+  }
+  if x > 1 { r = r * x; }
+  return r;
+}
+
+fn p4_jordan2(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut res = n * n;
+  let mut x = n;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      while x % d == 0 { x = x / d; }
+      res = (res / (d * d)) * (d * d - 1);
+    }
+    d = d + 1;
+  }
+  if x > 1 { res = (res / (x * x)) * (x * x - 1); }
+  return res;
+}
+
+fn p4_dedekind_psi(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut res = n;
+  let mut x = n;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      while x % d == 0 { x = x / d; }
+      res = (res / d) * (d + 1);
+    }
+    d = d + 1;
+  }
+  if x > 1 { res = (res / x) * (x + 1); }
+  return res;
 }
 
 fn main() -> int {
