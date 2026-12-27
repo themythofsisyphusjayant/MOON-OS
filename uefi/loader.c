@@ -152,6 +152,19 @@ static const char *const g_pack4_app_names[39] = {
     "JORDANTOTIENT", "DEDEKINDPSI", "DIVISORCOUNT", "DIVISORSUM"
 };
 
+/* ---- Symbols compiled directly from uefi/apps_pack5.fg (37 apps -> 300 total) ---- */
+extern long long q_app_pack5(long long id, long long n);
+static const char *const g_pack5_app_names[37] = {
+    "CUBOCTAHEDRAL", "SQUAREPYRAMID", "FOURTHPOWER", "FIFTHPOWER", "SIXTHPOWER",
+    "SEVENTHPOWER", "EIGHTHPOWER", "NINTHPOWER", "TENTHPOWER", "ELEVENTHPOWER",
+    "TWELFTHPOWER", "THIRTEENTHPOWER", "PENTATOPE", "SUPERFACT", "WOODALL",
+    "CULLEN", "CAROL", "KYNEA", "THABIT", "TRIBONACCI",
+    "TETRANACCI", "SCHROEDER", "DELANNOY", "CENTEREDSQ", "CENTEREDPENT",
+    "CENTEREDOCT", "CENTEREDDEC", "SIGMA2", "TAU2", "HEXAGONALPR",
+    "ICOSAHEX", "WAGSTAFF", "HYPERCUBEV", "HYPERCUBEE", "TOTIENTSUM",
+    "CUBE_SUM", "QUAD_SUM"
+};
+
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -1224,8 +1237,8 @@ static void exec_cmd(const char *line) {
         term_push("MEM:  MEM ALLOC <n> FREE <id>  CPU  APPS", 4);
         term_push("WM:   FOCUS MIN CLOSE ZOOM MOVE RESIZE <win>", 4);
     } else if (kstrcasecmp(cmd, "APPS") == 0) {
-        term_push("263 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
-        term_push("Core(24)+Extra(40)+Pack2(60)+Pack3(100)+P4(39)", 2);
+        term_push("300 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
+        term_push("Core(24)+Ex(40)+P2(60)+P3(100)+P4(39)+P5(37)", 2);
         term_push("Utils: ROT13 ATBASH REV BINARY ROMAN BASE64", 2);
         term_push("  MORSE FIZZBUZZ SHA256SUM WC BASENAME DIRNAME", 2);
         term_push("Sys:   MMUINFO UNAME WHOAMI HOSTNAME EXPR SEQ", 2);
@@ -2217,6 +2230,18 @@ static void exec_cmd(const char *line) {
                 return;
             }
         }
+        /* Dispatch any of the 37 pack5 native Qasida apps directly by name! (300 total) */
+        for (int aid = 0; aid < 37; aid++) {
+            if (kstrcasecmp(cmd, g_pack5_app_names[aid]) == 0) {
+                long long n = katoi(arg1);
+                long long r = q_app_pack5((long long)aid, n);
+                kstrcpy(out, g_pack5_app_names[aid], sizeof(out));
+                kstrcat(out, "(", sizeof(out)); kitoa(n, num); kstrcat(out, num, sizeof(out));
+                kstrcat(out, ") = ", sizeof(out)); kitoa(r, num); kstrcat(out, num, sizeof(out));
+                term_push(out, 2);
+                return;
+            }
+        }
         /* x86_64 MMU & 4-level paging inspector (reads live CR0/CR3/CR4/EFER) */
         if (kstrcasecmp(cmd, "MMUINFO") == 0) {
             uint64_t cr0 = read_cr0(), cr3 = read_cr3(), cr4 = read_cr4(), efer = read_msr(0xC0000080U);
@@ -2948,7 +2973,7 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, ry, buf, 0xD0D8E8, 1, (bw - 24) / 8); ry += 15;
     kstrcpy(buf, "ID:", sizeof(buf)); kstrcat(buf, g_id_src, sizeof(buf));
     kstrcat(buf, g_has_rdrand ? " RNG:HW" : " RNG:TSC", sizeof(buf));
-    kstrcat(buf, " | 263+ Apps", sizeof(buf));
+    kstrcat(buf, " | 300+ Apps", sizeof(buf));
     bb_text(x + 14, ry, buf, 0xBC8CFF, 1, (bw - 24) / 8); ry += 15;
     uint64_t up_s = g_pit_ticks / 100ULL;
     kstrcpy(buf, "NVMe:", sizeof(buf)); kstrcat(buf, g_nvme_id_ok ? "OK" : "NO", sizeof(buf));
@@ -3343,7 +3368,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Vault & System Monitor",      "",                0, WIN_SYSTEM },
         { "BitChat (E2EE Mesh)",         "",                0, WIN_BITCHAT },
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
-        { "App Store (263 Qasida Apps)", "",                0, WIN_APPS },
+        { "App Store (300 Qasida Apps)", "",                0, WIN_APPS },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
         { "DISKTEST (Multi-Sec FAT32)",  "DISKTEST",        1, -1 },
         { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
@@ -3374,9 +3399,9 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
             out[n++] = BUILTINS[i];
         }
     }
-    const char *const *lists[4] = { g_extra_app_names, g_pack2_app_names, g_pack3_app_names, g_pack4_app_names };
-    const int lens[4] = { 40, 60, 100, 39 };
-    for (int l = 0; l < 4 && n < max_out; l++) {
+    const char *const *lists[5] = { g_extra_app_names, g_pack2_app_names, g_pack3_app_names, g_pack4_app_names, g_pack5_app_names };
+    const int lens[5] = { 40, 60, 100, 39, 37 };
+    for (int l = 0; l < 5 && n < max_out; l++) {
         for (int i = 0; i < lens[l] && n < max_out; i++) {
             if (spot_ci_contains(lists[l][i], q)) {
                 out[n].label = lists[l][i];
@@ -3796,7 +3821,7 @@ static void handle_mouse_click(int x, int y) {
                     if (bi == 0) {
                         kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
                         kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "MOON-OS v23 Web Compartment\n- 263 Qasida apps + 22 Unix/crypto utils\n- 100Hz RR sched + Activity Monitor + ELF64\n- Auto DNS (UDP 53) + TCP/HTTP Host: header\n- Run: GET example.com 80 /", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "MOON-OS v25 Web Compartment\n- 300 Qasida apps + 22 Unix/crypto utils\n- Preemptive CPL=3 IRQ0 + Activity Monitor\n- Auto DNS (UDP 53) + TCP/HTTP Host: header\n- Run: GET example.com 80 /", sizeof(g_http_body));
                     } else if (bi == 1) {
                         kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
                         kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));
@@ -4105,7 +4130,7 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_BITCHAT]  = (Window){ 912, 174, 344, 284, 912, 174, 344, 284, 280, 180, 0, 0, 0, "BitChat" };
     g_wins[WIN_NOTES]    = (Window){ 912, 470, 344, 156, 912, 470, 344, 156, 260, 130, 0, 0, 0, "Notes" };
     g_wins[WIN_BROWSER]  = (Window){ 440, 110, 440, 320, 440, 110, 440, 320, 300, 200, 1, 0, 0, "Browser" };
-    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (263)" };
+    g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (300)" };
     wm_focus(WIN_TERMINAL);
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */

@@ -1,0 +1,228 @@
+// MOON-OS Native OS Apps Pack 5 — 100% Freestanding Qasida
+// 37 additional figurate, power, combinatorics & number-theory apps (263 + 37 = 300 native apps!)
+
+fn p5_pow(base: int, exp: int) -> int {
+  if exp < 0 { return 0; }
+  let mut r = 1;
+  let mut i = 0;
+  while i < exp {
+    r = r * base;
+    i = i + 1;
+  }
+  return r;
+}
+
+fn p5_superfact(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut f = 1;
+  let mut sf = 1;
+  let mut i = 1;
+  let mut lim = n;
+  if lim > 6 { lim = 6; }
+  while i <= lim {
+    f = f * i;
+    sf = sf * f;
+    i = i + 1;
+  }
+  return sf;
+}
+
+fn p5_tribonacci(n: int) -> int {
+  if n <= 1 { return 0; }
+  if n == 2 { return 1; }
+  let mut a = 0;
+  let mut b = 0;
+  let mut c = 1;
+  let mut i = 3;
+  while i <= n && i <= 60 {
+    let nxt = a + b + c;
+    a = b;
+    b = c;
+    c = nxt;
+    i = i + 1;
+  }
+  return c;
+}
+
+fn p5_tetranacci(n: int) -> int {
+  if n <= 2 { return 0; }
+  if n == 3 { return 1; }
+  let mut a = 0;
+  let mut b = 0;
+  let mut c = 0;
+  let mut d = 1;
+  let mut i = 4;
+  while i <= n && i <= 60 {
+    let nxt = a + b + c + d;
+    a = b;
+    b = c;
+    c = d;
+    d = nxt;
+    i = i + 1;
+  }
+  return d;
+}
+
+// Large Schroeder numbers S(n): S(0)=1, S(1)=2, S(2)=6, S(3)=22, S(4)=90
+// Recurrence: (n+1) S(n) = 3(2n-1) S(n-1) - (n-2) S(n-2)
+fn p5_schroeder(n: int) -> int {
+  if n < 0 { return 0; }
+  if n == 0 { return 1; }
+  if n == 1 { return 2; }
+  let mut s0 = 1;
+  let mut s1 = 2;
+  let mut i = 2;
+  let mut lim = n;
+  if lim > 20 { lim = 20; }
+  while i <= lim {
+    let nxt = (3 * (2 * i - 1) * s1 - (i - 2) * s0) / (i + 1);
+    s0 = s1;
+    s1 = nxt;
+    i = i + 1;
+  }
+  return s1;
+}
+
+// Central Delannoy numbers D(n,n): D(0)=1, D(1)=3, D(2)=13, D(3)=63, D(4)=321
+// Recurrence: n D(n) = 3(2n-1) D(n-1) - (n-1) D(n-2)
+fn p5_delannoy(n: int) -> int {
+  if n < 0 { return 0; }
+  if n == 0 { return 1; }
+  if n == 1 { return 3; }
+  let mut d0 = 1;
+  let mut d1 = 3;
+  let mut i = 2;
+  let mut lim = n;
+  if lim > 20 { lim = 20; }
+  while i <= lim {
+    let nxt = (3 * (2 * i - 1) * d1 - (i - 1) * d0) / i;
+    d0 = d1;
+    d1 = nxt;
+    i = i + 1;
+  }
+  return d1;
+}
+
+fn p5_sigma2(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut s = 0;
+  let mut d = 1;
+  while d * d <= n {
+    if n % d == 0 {
+      s = s + d * d;
+      if d * d != n {
+        let q = n / d;
+        s = s + q * q;
+      }
+    }
+    d = d + 1;
+  }
+  return s;
+}
+
+fn p5_tau2(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut x = n;
+  let mut res = 1;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      let mut e = 0;
+      while x % d == 0 {
+        x = x / d;
+        e = e + 1;
+      }
+      res = res * (2 * e + 1);
+    }
+    d = d + 1;
+  }
+  if x > 1 { res = res * 3; }
+  return res;
+}
+
+fn p5_totient(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut res = n;
+  let mut x = n;
+  let mut d = 2;
+  while d * d <= x {
+    if x % d == 0 {
+      while x % d == 0 { x = x / d; }
+      res = res - res / d;
+    }
+    d = d + 1;
+  }
+  if x > 1 { res = res - res / x; }
+  return res;
+}
+
+fn p5_totient_sum(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut lim = n;
+  if lim > 500 { lim = 500; }
+  let mut s = 0;
+  let mut i = 1;
+  while i <= lim {
+    s = s + p5_totient(i);
+    i = i + 1;
+  }
+  return s;
+}
+
+fn p5_power_sum(n: int, k: int) -> int {
+  if n <= 0 { return 0; }
+  let mut lim = n;
+  if lim > 200 { lim = 200; }
+  let mut s = 0;
+  let mut i = 1;
+  while i <= lim {
+    s = s + p5_pow(i, k);
+    i = i + 1;
+  }
+  return s;
+}
+
+fn q_app_pack5(id: int, n: int) -> int {
+  if id == 0  { return (2 * n + 1) * (5 * n * n + 5 * n + 3) / 3; } // CUBOCTAHEDRAL
+  if id == 1  { return n * (n + 1) * (2 * n + 1) / 6; }             // SQUAREPYRAMID
+  if id == 2  { return p5_pow(n, 4); }                              // FOURTHPOWER
+  if id == 3  { return p5_pow(n, 5); }                              // FIFTHPOWER
+  if id == 4  { return p5_pow(n, 6); }                              // SIXTHPOWER
+  if id == 5  { return p5_pow(n, 7); }                              // SEVENTHPOWER
+  if id == 6  { return p5_pow(n, 8); }                              // EIGHTHPOWER
+  if id == 7  { return p5_pow(n, 9); }                              // NINTHPOWER
+  if id == 8  { return p5_pow(n, 10); }                             // TENTHPOWER
+  if id == 9  { return p5_pow(n, 11); }                             // ELEVENTHPOWER
+  if id == 10 { return p5_pow(n, 12); }                             // TWELFTHPOWER
+  if id == 11 { return p5_pow(n, 13); }                             // THIRTEENTHPOWER
+  if id == 12 { return n * (n + 1) * (n + 2) * (n + 3) / 24; }      // PENTATOPE
+  if id == 13 { return p5_superfact(n); }                           // SUPERFACT
+  if id == 14 { if n >= 0 && n <= 50 { return n * p5_pow(2, n) - 1; } return 0; } // WOODALL
+  if id == 15 { if n >= 0 && n <= 50 { return n * p5_pow(2, n) + 1; } return 0; } // CULLEN
+  if id == 16 { if n >= 1 && n <= 30 { let t = p5_pow(2, n) - 1; return t * t - 2; } return 0; } // CAROL
+  if id == 17 { if n >= 0 && n <= 30 { let t = p5_pow(2, n) + 1; return t * t - 2; } return 0; } // KYNEA
+  if id == 18 { if n >= 0 && n <= 50 { return 3 * p5_pow(2, n) - 1; } return 0; } // THABIT
+  if id == 19 { return p5_tribonacci(n); }                          // TRIBONACCI
+  if id == 20 { return p5_tetranacci(n); }                          // TETRANACCI
+  if id == 21 { return p5_schroeder(n); }                           // SCHROEDER
+  if id == 22 { return p5_delannoy(n); }                            // DELANNOY
+  if id == 23 { return 2 * n * n - 2 * n + 1; }                     // CENTEREDSQ
+  if id == 24 { return (5 * n * n - 5 * n + 2) / 2; }               // CENTEREDPENT
+  if id == 25 { return (2 * n + 1) * (2 * n * n + 2 * n + 3) / 3; } // CENTEREDOCT
+  if id == 26 { return 5 * n * n - 5 * n + 1; }                     // CENTEREDDEC
+  if id == 27 { return p5_sigma2(n); }                              // SIGMA2
+  if id == 28 { return p5_tau2(n); }                                // TAU2
+  if id == 29 { return n * (2 * n - 1); }                           // HEXAGONALPR
+  if id == 30 { return n * (24 * n - 22) / 2; }                     // ICOSAHEX
+  if id == 31 { if n >= 1 && n <= 50 && (n % 2 == 1) { return (p5_pow(2, n) + 1) / 3; } return 0; } // WAGSTAFF
+  if id == 32 { if n >= 0 && n <= 50 { return p5_pow(2, n); } return 0; } // HYPERCUBEV
+  if id == 33 { if n >= 1 && n <= 50 { return n * p5_pow(2, n - 1); } return 0; } // HYPERCUBEE
+  if id == 34 { return p5_totient_sum(n); }                         // TOTIENTSUM
+  if id == 35 { return p5_power_sum(n, 3); }                        // CUBE_SUM
+  if id == 36 { return p5_power_sum(n, 4); }                        // QUAD_SUM
+  return -1;
+}
+
+fn main() -> int {
+  return 0;
+}
