@@ -1,0 +1,62 @@
+// MOON-OS Network, HTTP & TLS 1.3 Protocol Helpers — 100% Freestanding Qasida
+// 14th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+
+// Parse 3-digit HTTP status code from ASCII bytes (e.g. '3','0','1' -> 301).
+fn q_http_parse_status(b0: int, b1: int, b2: int) -> int {
+  if b0 < 48 || b0 > 57 { return 0; }
+  if b1 < 48 || b1 > 57 { return 0; }
+  if b2 < 48 || b2 > 57 { return 0; }
+  return (b0 - 48) * 100 + (b1 - 48) * 10 + (b2 - 48);
+}
+
+fn q_http_is_redirect(code: int) -> int {
+  if code == 301 || code == 302 || code == 303 || code == 307 || code == 308 {
+    return 1;
+  }
+  return 0;
+}
+
+fn q_http_is_error(code: int) -> int {
+  if code >= 400 && code <= 599 { return 1; }
+  return 0;
+}
+
+// Validate TLS 1.3 record content type (20=CCS, 21=Alert, 22=Handshake, 23=AppData)
+fn q_tls13_valid_ct(ct: int) -> int {
+  if ct == 20 || ct == 21 || ct == 22 || ct == 23 { return 1; }
+  return 0;
+}
+
+// Parse 16-bit big-endian TLS record fragment length (RFC 8446 max 16384 + 256)
+fn q_tls13_rec_len(h3: int, h4: int) -> int {
+  let len = ((h3 & 255) << 8) | (h4 & 255);
+  if len < 0 || len > 16640 { return -1; }
+  return len;
+}
+
+// TLS 1.3 cipher suite id for TLS_CHACHA20_POLY1305_SHA256 = 0x1303 (4867)
+fn q_tls13_is_chacha_suite(b0: int, b1: int) -> int {
+  if (b0 & 255) == 19 && (b1 & 255) == 3 { return 1; }
+  return 0;
+}
+
+fn q_ipv4_valid_octet(v: int) -> int {
+  if v >= 0 && v <= 255 { return 1; }
+  return 0;
+}
+
+fn q_net_selftest() -> int {
+  if q_http_parse_status(50, 48, 48) != 200 { return 0; }
+  if q_http_parse_status(51, 48, 49) != 301 { return 0; }
+  if q_http_is_redirect(301) != 1 || q_http_is_redirect(200) != 0 { return 0; }
+  if q_http_is_error(404) != 1 || q_http_is_error(301) != 0 { return 0; }
+  if q_tls13_valid_ct(22) != 1 || q_tls13_valid_ct(99) != 0 { return 0; }
+  if q_tls13_rec_len(1, 0) != 256 || q_tls13_rec_len(65, 2) != -1 { return 0; }
+  if q_tls13_is_chacha_suite(19, 3) != 1 || q_tls13_is_chacha_suite(19, 1) != 0 { return 0; }
+  if q_ipv4_valid_octet(142) != 1 || q_ipv4_valid_octet(300) != 0 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}

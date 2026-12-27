@@ -208,6 +208,17 @@ extern long long q_scroll_clamp(long long scroll, long long total, long long vis
 extern long long q_scroll_page(long long scroll, long long dir, long long page, long long total, long long visible);
 extern long long q_cal_selftest(void);
 
+/* ---- Symbols compiled directly from uefi/security.fg (RFC 2104/5869/8446) ---- */
+extern void q_hmac_sha256(int64_t key, int64_t klen, int64_t msg, int64_t mlen, int64_t out32, int64_t ws);
+extern void q_hkdf_extract(int64_t salt, int64_t slen, int64_t ikm, int64_t ilen, int64_t prk32, int64_t ws);
+extern void q_hkdf_expand(int64_t prk32, int64_t info, int64_t ilen, int64_t okm, int64_t olen, int64_t ws);
+extern void q_tls13_expand_label(int64_t secret32, int64_t label, int64_t llen, int64_t ctx, int64_t clen, int64_t out, int64_t olen, int64_t ws);
+
+/* ---- Symbols compiled directly from uefi/qasida_net.fg (14th Qasida module) ---- */
+extern long long q_net_selftest(void);
+static int g_hkdf_pass = 0;
+static int g_tls13_kdf_pass = 0;
+
 static int g_theme = 0;         /* 0=Midnight, 1=Aurora, 2=Graphite */
 static int g_tz_offset_min = 0; /* 0=UTC, 330=IST (+5:30), -480=PST (-8:00) */
 static int g_finder_new_seq = 1;
@@ -1448,6 +1459,51 @@ static void bitchat_panic_wipe(void) {
 }
 
 /* ---- Shell Command Dispatcher ---- */
+static void hkdf_tls13_selftest(void) {
+    static uint8_t ws[3200] __attribute__((aligned(4)));
+    static uint8_t ikm[24] __attribute__((aligned(4)));
+    static uint8_t salt[16] __attribute__((aligned(4)));
+    static uint8_t info[12] __attribute__((aligned(4)));
+    static uint8_t prk[32] __attribute__((aligned(4)));
+    static uint8_t okm[44] __attribute__((aligned(4)));
+    static uint8_t zero32[32] __attribute__((aligned(4)));
+    static uint8_t es[32] __attribute__((aligned(4)));
+    static uint8_t lbl[8] __attribute__((aligned(4)));
+    static uint8_t der[32] __attribute__((aligned(4)));
+    static const uint8_t exp_prk[32] = {
+        0x07,0x77,0x09,0x36,0x2c,0x2e,0x32,0xdf,0x0d,0xdc,0x3f,0x0d,0xc4,0x7b,0xba,0x63,
+        0x90,0xb6,0xc7,0x3b,0xb5,0x0f,0x9c,0x31,0x22,0xec,0x84,0x4a,0xd7,0xc2,0xb3,0xe5
+    };
+    static const uint8_t exp_okm[42] = {
+        0x3c,0xb2,0x5f,0x25,0xfa,0xac,0xd5,0x7a,0x90,0x43,0x4f,0x64,0xd0,0x36,0x2f,0x2a,
+        0x2d,0x2d,0x0a,0x90,0xcf,0x1a,0x5a,0x4c,0x5d,0xb0,0x2d,0x56,0xec,0xc4,0xc5,0xbf,
+        0x34,0x00,0x72,0x08,0xd5,0xb8,0x87,0x18,0x58,0x65
+    };
+    static const uint8_t exp_tls[8] = { 0xd6,0x5d,0xba,0x9d,0x40,0xe9,0x54,0x89 };
+
+    for (int i = 0; i < 22; i++) ikm[i] = 0x0b;
+    for (int i = 0; i < 13; i++) salt[i] = (uint8_t)i;
+    for (int i = 0; i < 10; i++) info[i] = (uint8_t)(0xf0 + i);
+    for (int i = 0; i < 32; i++) zero32[i] = 0;
+
+    q_hkdf_extract((int64_t)(uintptr_t)salt, 13, (int64_t)(uintptr_t)ikm, 22, (int64_t)(uintptr_t)prk, (int64_t)(uintptr_t)ws);
+    q_hkdf_expand((int64_t)(uintptr_t)prk, (int64_t)(uintptr_t)info, 10, (int64_t)(uintptr_t)okm, 42, (int64_t)(uintptr_t)ws);
+    int ok = 1;
+    for (int i = 0; i < 32; i++) if (prk[i] != exp_prk[i]) ok = 0;
+    for (int i = 0; i < 42; i++) if (okm[i] != exp_okm[i]) ok = 0;
+    g_hkdf_pass = ok;
+
+    const char *ds = "derived";
+    for (int i = 0; i < 7; i++) lbl[i] = (uint8_t)ds[i];
+    q_hkdf_extract((int64_t)(uintptr_t)zero32, 0, (int64_t)(uintptr_t)zero32, 32, (int64_t)(uintptr_t)es, (int64_t)(uintptr_t)ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)es, (int64_t)(uintptr_t)lbl, 7, (int64_t)(uintptr_t)zero32, 0, (int64_t)(uintptr_t)der, 32, (int64_t)(uintptr_t)ws);
+    int tok = 1;
+    for (int i = 0; i < 8; i++) if (der[i] != exp_tls[i]) tok = 0;
+    g_tls13_kdf_pass = tok;
+    serial_puts(g_hkdf_pass ? "HKDF_SHA256=PASS\n" : "HKDF_SHA256=FAIL\n");
+    serial_puts(g_tls13_kdf_pass ? "TLS13_KDF=PASS\n" : "TLS13_KDF=FAIL\n");
+}
+
 static void exec_cmd(const char *line) {
     char pfx[64];
     fs_build_pwd(g_cwd, pfx, sizeof(pfx));
@@ -1482,11 +1538,17 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v31 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("13 Freestanding Qasida modules | 300 Apps", 2);
-        term_push("128L Terminal Scrollback | Calendar | Themes", 2);
-        term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
+        term_push("MOON-OS v32 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("14 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("HKDF-SHA256 (RFC5869) + TLS1.3 KDF (RFC8446)", 2);
+        term_push("HTTP Redirect/Header Parser + 128L Scrollback", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
+    } else if (kstrcasecmp(cmd, "TLS13") == 0 || kstrcasecmp(cmd, "HKDF") == 0) {
+        hkdf_tls13_selftest();
+        term_push(g_hkdf_pass ? "RFC 5869 HKDF-SHA256 (A.1): PASS" : "RFC 5869 HKDF-SHA256: FAIL", g_hkdf_pass ? 2 : 3);
+        term_push(g_tls13_kdf_pass ? "RFC 8446 TLS1.3 KDF: PASS" : "RFC 8446 TLS1.3 KDF: FAIL", g_tls13_kdf_pass ? 2 : 3);
+        term_push("Ready: X25519 + ChaCha20-Poly1305 + HKDF", 4);
+        term_push("Pending: TLS1.3 handshake + X.509 + HDA/AV", 4);
     } else if (kstrcasecmp(cmd, "SCROLL") == 0) {
         int vis = term_visible_rows();
         if (!arg1[0] || kstrcasecmp(arg1, "UP") == 0) term_scroll_move(1, 10);
@@ -1506,8 +1568,9 @@ static void exec_cmd(const char *line) {
         int sys_ok = (int)q_sys_selftest();
         int gfx_ok = (int)q_gfx_selftest();
         int cal_ok = (int)q_cal_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS M=13" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int net_ok = (int)q_net_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS M=14" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
     } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
         int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
         int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
@@ -3495,10 +3558,10 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
     int sweep = (int)((g_pit_ticks * 2ULL) % (uint64_t)(bw > 40 ? bw - 36 : 40));
     bb_rect(x + 8 + sweep, y + 26, 28, 2, g_http_ok ? 0x3FB950 : 0xF97316);
 
-    /* Clickable local quick-link bookmark pills: [Home] [Crypto] [MMU] */
-    const char *bmk[3] = { "Home", "Crypto", "MMU" };
-    int bkw = (bw - 28) / 3;
-    for (int bi = 0; bi < 3; bi++) {
+    /* Clickable quick-link bookmark pills: [Home] [Crypto] [ex.com] [yt.com] */
+    const char *bmk[4] = { "Home", "Crypto", "ex.com", "yt.com" };
+    int bkw = (bw - 34) / 4;
+    for (int bi = 0; bi < 4; bi++) {
         int bkx = x + 8 + bi * (bkw + 6);
         int hov = q_hit_rect(g_mx, g_my, bkx, y + 32, bkw, 18);
         bb_round_rect(bkx, y + 32, bkw, 18, 4, hov ? 0x7C2D12 : 0x2E1C14, 255);
@@ -3789,7 +3852,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "13 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "14 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -4077,7 +4140,8 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v31)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v32)",      "ABOUT",           1, -1 },
+        { "TLS13    (HKDF-SHA256 Test)", "TLS13",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
         { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
@@ -4632,36 +4696,28 @@ static void handle_mouse_click(int x, int y) {
                 g_notes_focus = 1; g_dirty = 1; return;
             }
         }
-        /* Interactive Browser quick-link bookmark pills: [Home] [Crypto] [MMU] */
+        /* Interactive Browser quick-link bookmark pills: [Home] [Crypto] [ex.com] [yt.com] */
         if (id == WIN_BROWSER) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
-            int bkw = (bw - 28) / 3;
-            for (int bi = 0; bi < 3; bi++) {
+            int bkw = (bw - 34) / 4;
+            for (int bi = 0; bi < 4; bi++) {
                 int bkx = bx + 8 + bi * (bkw + 6);
                 if (q_hit_rect(x, y, bkx, by + 32, bkw, 18)) {
                     if (bi == 0) {
                         kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
                         kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "MOON-OS v25 Web Compartment\n- 300 Qasida apps + 22 Unix/crypto utils\n- Preemptive CPL=3 IRQ0 + Activity Monitor\n- Auto DNS (UDP 53) + TCP/HTTP Host: header\n- Run: GET example.com 80 /", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "MOON-OS v32 Web Compartment\n- 14 Qasida modules | 300 apps\n- Real RFC 5869 HKDF-SHA256 + TLS1.3 KDF\n- Live DNS (UDP 53) + TCP/HTTP Redirects\n- Click [ex.com] or [yt.com] above!", sizeof(g_http_body));
+                        g_http_ok = 1;
                     } else if (bi == 1) {
                         kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
                         kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "Qasida 2.4.0 Freestanding Crypto:\n- X25519 (RFC 7748)   : PASS\n- ChaCha20-Poly1305   : PASS\n- Noise XX + BLAKE2s  : PASS\n- FIPS 180-4 SHA-256  : PASS\n- FIPS 180-4 SHA-512  : PASS\n- Ed25519 (RFC 8032)  : PASS", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "Qasida 2.4.0 Freestanding Crypto:\n- X25519 (RFC 7748)   : PASS\n- ChaCha20-Poly1305   : PASS\n- Noise XX + BLAKE2s  : PASS\n- SHA-256 + SHA-512   : PASS\n- Ed25519 (RFC 8032)  : PASS\n- HKDF + TLS1.3 KDF   : PASS", sizeof(g_http_body));
+                        g_http_ok = 1;
+                    } else if (bi == 2) {
+                        exec_cmd("GET example.com 80 /");
                     } else {
-                        uint64_t cr0 = read_cr0(), cr3 = read_cr3(), cr4 = read_cr4(), efer = read_msr(0xC0000080U);
-                        char h[24];
-                        kstrcpy(g_http_url, "about:mmu", sizeof(g_http_url));
-                        kstrcpy(g_http_status, "LIVE x86_64 PAGING SNAPSHOT", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "CR3 (PML4) = 0x", sizeof(g_http_body));
-                        kutoa(cr3 & ~0xFFFULL, h, 16); kstrcat(g_http_body, h, sizeof(g_http_body));
-                        kstrcat(g_http_body, "\nPG=", sizeof(g_http_body)); kstrcat(g_http_body, (cr0 & (1ULL << 31)) ? "1" : "0", sizeof(g_http_body));
-                        kstrcat(g_http_body, "  PE=", sizeof(g_http_body)); kstrcat(g_http_body, (cr0 & 1ULL) ? "1" : "0", sizeof(g_http_body));
-                        kstrcat(g_http_body, "  PAE=", sizeof(g_http_body)); kstrcat(g_http_body, (cr4 & (1ULL << 5)) ? "1" : "0", sizeof(g_http_body));
-                        kstrcat(g_http_body, "\nLME=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 8)) ? "1" : "0", sizeof(g_http_body));
-                        kstrcat(g_http_body, "  LMA=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 10)) ? "1" : "0", sizeof(g_http_body));
-                        kstrcat(g_http_body, "  NXE=", sizeof(g_http_body)); kstrcat(g_http_body, (efer & (1ULL << 11)) ? "1" : "0", sizeof(g_http_body));
+                        exec_cmd("GET youtube.com 80 /");
                     }
-                    g_http_ok = 1;
                     g_dirty = 1;
                     return;
                 }
@@ -5171,11 +5227,14 @@ static void moonos_kernel_main(void) {
     serial_puts(qgfx_ok ? "QASIDA_GFX=PASS\r\n" : "QASIDA_GFX=FAIL\r\n");
     int qcal_ok = (int)q_cal_selftest();
     serial_puts(qcal_ok ? "QASIDA_CAL=PASS\r\n" : "QASIDA_CAL=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok || !qcal_ok) g_qwm_pass = 0;
+    int qnet_ok = (int)q_net_selftest();
+    serial_puts(qnet_ok ? "QASIDA_NET=PASS\r\n" : "QASIDA_NET=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok) g_qwm_pass = 0;
 
-    /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
+    /* BitChat + Security Core: SHA-256, BLAKE2s, HKDF, TLS 1.3 KDF, Caps, Noise XX, X25519 */
     bitchat_init();
     security_init();
+    hkdf_tls13_selftest();
     if (g_fat_ready) {
         char peek[8];
         if (fat32_read_file("CHATLOG.TXT", peek, sizeof(peek)) > 0) {

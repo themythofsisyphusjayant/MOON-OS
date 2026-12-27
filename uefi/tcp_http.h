@@ -14,12 +14,41 @@
 #define TCP_FLAG_PSH 0x08
 #define TCP_FLAG_ACK 0x10
 
+extern long long q_http_parse_status(long long b0, long long b1, long long b2);
+extern long long q_http_is_redirect(long long code);
+
 static uint16_t g_tcp_sport = 49152;
 static char g_http_url[80] = "http://10.0.2.2:8080/";
 static char g_http_status[48] = "Ready (type: GET 10.0.2.2 8080 /)";
 static char g_http_body[1024];
 static int g_http_bytes = 0;
 static int g_http_ok = 0;
+static int g_http_code = 0;
+static char g_http_location[128];
+static char g_http_ctype[64];
+static char g_http_server[64];
+
+static int http_hdr_match(const char *s, int rem, const char *pfx) {
+    int i = 0;
+    while (pfx[i]) {
+        if (i >= rem) return 0;
+        char a = s[i], b = pfx[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+        if (a != b) return 0;
+        i++;
+    }
+    return 1;
+}
+
+static void http_hdr_copy(const char *s, int rem, char *out, int max_out) {
+    int i = 0, p = 0;
+    while (i < rem && (s[i] == ' ' || s[i] == '\t')) i++;
+    while (i < rem && s[i] != '\r' && s[i] != '\n' && p + 1 < max_out) {
+        out[p++] = s[i++];
+    }
+    out[p] = 0;
+}
 
 static uint16_t tcp_csum(const uint8_t src_ip[4], const uint8_t dst_ip[4], const uint8_t *seg, uint16_t tcp_len) {
     uint32_t sum = 0;
@@ -188,7 +217,7 @@ static int tcp_http_get_host(const uint8_t dst_ip[4], uint16_t port, const char 
     while (*p2 && rp < 140) req[rp++] = *p2++;
     const char *hh = (host_hdr && host_hdr[0]) ? host_hdr : "moonos";
     while (*hh && rp < 200) req[rp++] = *hh++;
-    const char *p3 = "\r\nUser-Agent: MOON-OS/23\r\nConnection: close\r\n\r\n";
+    const char *p3 = "\r\nUser-Agent: MOON-OS/32\r\nConnection: close\r\n\r\n";
     while (*p3 && rp < 254) req[rp++] = *p3++;
     req[rp] = 0;
     tcp_send_seg(dst_ip, sport, port, seq, ack, TCP_FLAG_PSH | TCP_FLAG_ACK, (const uint8_t *)req, (uint16_t)rp);
@@ -235,7 +264,63 @@ static int tcp_http_get_host(const uint8_t dst_ip[4], uint16_t port, const char 
     }
     g_http_status[sp] = 0;
 
+    /* Extract real HTTP status code + Location/Content-Type/Server headers */
+    g_http_code = 0;
+    g_http_location[0] = 0;
+    g_http_ctype[0] = 0;
+    g_http_server[0] = 0;
+    for (int i = 0; i + 11 < sp; i++) {
+        if (g_http_status[i] == ' ') {
+            g_http_code = (int)q_http_parse_status(
+                (unsigned char)g_http_status[i + 1],
+                (unsigned char)g_http_status[i + 2],
+                (unsigned char)g_http_status[i + 3]);
+            break;
+        }
+    }
+    for (int i = 0; i + 3 < rlen; i++) {
+        if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n') break;
+        if (i > 0 && raw[i - 1] != '\n') continue;
+        /* Case-insensitive prefix match for Location:, Content-Type:, Server: */
+        if (http_hdr_match(raw + i, rlen - i, "Location:")) {
+            http_hdr_copy(raw + i + 9, rlen - i - 9, g_http_location, sizeof(g_http_location));
+        } else if (http_hdr_match(raw + i, rlen - i, "Content-Type:")) {
+            http_hdr_copy(raw + i + 13, rlen - i - 13, g_http_ctype, sizeof(g_http_ctype));
+        } else if (http_hdr_match(raw + i, rlen - i, "Server:")) {
+            http_hdr_copy(raw + i + 7, rlen - i - 7, g_http_server, sizeof(g_http_server));
+        }
+    }
+
     http_strip_html(raw, rlen, g_http_body, sizeof(g_http_body));
+    if (q_http_is_redirect(g_http_code) || !g_http_body[0]) {
+        int bp = 0;
+        const char *hdr = "REAL HTTP RESPONSE HEADERS:\n";
+        while (*hdr && bp < 980) g_http_body[bp++] = *hdr++;
+        if (g_http_location[0]) {
+            const char *l1 = "Location: ";
+            while (*l1 && bp < 980) g_http_body[bp++] = *l1++;
+            for (int k = 0; g_http_location[k] && bp < 980; k++) g_http_body[bp++] = g_http_location[k];
+            if (bp < 980) g_http_body[bp++] = '\n';
+        }
+        if (g_http_ctype[0]) {
+            const char *c1 = "Type: ";
+            while (*c1 && bp < 980) g_http_body[bp++] = *c1++;
+            for (int k = 0; g_http_ctype[k] && bp < 980; k++) g_http_body[bp++] = g_http_ctype[k];
+            if (bp < 980) g_http_body[bp++] = '\n';
+        }
+        if (g_http_server[0]) {
+            const char *s1 = "Server: ";
+            while (*s1 && bp < 980) g_http_body[bp++] = *s1++;
+            for (int k = 0; g_http_server[k] && bp < 980; k++) g_http_body[bp++] = g_http_server[k];
+            if (bp < 980) g_http_body[bp++] = '\n';
+        }
+        if (g_http_location[0] == 'h' && g_http_location[1] == 't' && g_http_location[2] == 't' &&
+            g_http_location[3] == 'p' && g_http_location[4] == 's' && g_http_location[5] == ':') {
+            const char *t1 = "\n[HTTPS/TLS 1.3 REQUIRED]\nHKDF-SHA256 + X25519 + ChaCha20: READY\nNext: TLS 1.3 handshake + X.509";
+            while (*t1 && bp < 1015) g_http_body[bp++] = *t1++;
+        }
+        g_http_body[bp] = 0;
+    }
     g_http_bytes = rlen;
     g_http_ok = 1;
     return rlen;
