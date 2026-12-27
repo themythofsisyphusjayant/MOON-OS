@@ -1,0 +1,246 @@
+// MOON-OS Desktop, Window Manager, Calculator & Scheduler Policy — 100% Freestanding Qasida
+// 10th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+// Shrinks C glue strictly to UEFI/MMIO/asm hardware transport.
+
+// ---- Top Menubar Dropdown Menu Layout (MOON, File, Edit, View, Window, Help) ----
+fn q_menu_count(menu_id: int) -> int {
+  if menu_id == 0 { return 4; } // MOON
+  if menu_id == 1 { return 5; } // File
+  if menu_id == 2 { return 4; } // Edit
+  if menu_id == 3 { return 4; } // View
+  if menu_id == 4 { return 5; } // Window
+  if menu_id == 5 { return 4; } // Help
+  return 0;
+}
+
+fn q_menu_hit_item(menu_id: int, rel_y: int) -> int {
+  let cnt = q_menu_count(menu_id);
+  if cnt <= 0 || rel_y < 6 { return -1; }
+  let idx = (rel_y - 6) / 22;
+  if idx < 0 || idx >= cnt { return -1; }
+  return idx;
+}
+
+// ---- Smart Window Tiling & Screen Bounds Clamping (adapts to any laptop resolution) ----
+fn q_wm_clamp_x(x: int, w: int, sw: int) -> int {
+  let mut nx = x;
+  let min_x = -(w - 80);
+  let max_x = sw - 80;
+  if nx < min_x { nx = min_x; }
+  if nx > max_x { nx = max_x; }
+  return nx;
+}
+
+fn q_wm_clamp_y(y: int, h: int, sh: int) -> int {
+  let mut ny = y;
+  if ny < 28 { ny = 28; }
+  let max_y = sh - 110;
+  if ny > max_y { ny = max_y; }
+  return ny;
+}
+
+// Compute tiled geometry for window id (0=Finder,1=Term,2=Notes,3=Sys,4=BitChat,5=Browser,6=Apps,7=Calc)
+// field: 0=x, 1=y, 2=w, 3=h
+fn q_wm_tile_rect(win_id: int, sw: int, sh: int, field: int) -> int {
+  let top = 40;
+  let usable_h = sh - top - 92;
+  let left_w = (sw * 27) / 100;
+  let right_w = (sw * 27) / 100;
+  let gap = 14;
+  let mid_x = gap + left_w + gap;
+  let mid_w = sw - mid_x - right_w - gap * 2;
+  let right_x = mid_x + mid_w + gap;
+  let half_h = (usable_h - gap) / 2;
+
+  if win_id == 0 { // Finder (top-left)
+    if field == 0 { return gap; }
+    if field == 1 { return top; }
+    if field == 2 { return left_w; }
+    return half_h;
+  }
+  if win_id == 3 { // Vault & System (bottom-left)
+    if field == 0 { return gap; }
+    if field == 1 { return top + half_h + gap; }
+    if field == 2 { return left_w; }
+    return usable_h - half_h - gap;
+  }
+  if win_id == 1 { // Terminal (center full height)
+    if field == 0 { return mid_x; }
+    if field == 1 { return top; }
+    if field == 2 { return mid_w; }
+    return usable_h;
+  }
+  if win_id == 4 { // BitChat (top-right)
+    if field == 0 { return right_x; }
+    if field == 1 { return top + 120; }
+    if field == 2 { return right_w; }
+    return (usable_h - 120 - gap) * 62 / 100;
+  }
+  if win_id == 2 { // Notes (bottom-right)
+    let bh = (usable_h - 120 - gap) * 62 / 100;
+    if field == 0 { return right_x; }
+    if field == 1 { return top + 120 + bh + gap; }
+    if field == 2 { return right_w; }
+    return usable_h - 120 - bh - gap;
+  }
+  if win_id == 5 { // Browser (centered)
+    let bw = (sw * 42) / 100;
+    let bh = (usable_h * 64) / 100;
+    if field == 0 { return (sw - bw) / 2; }
+    if field == 1 { return top + 40; }
+    if field == 2 { return bw; }
+    return bh;
+  }
+  if win_id == 6 { // App Store (centered)
+    let aw = 480;
+    let ah = 322;
+    if field == 0 { return (sw - aw) / 2; }
+    if field == 1 { return top + 58; }
+    if field == 2 { return aw; }
+    return ah;
+  }
+  // win_id == 7: Calculator (right-hand compact)
+  let cw = 248;
+  let ch = 316;
+  if field == 0 { return sw - cw - 36; }
+  if field == 1 { return top + 64; }
+  if field == 2 { return cw; }
+  return ch;
+}
+
+// ---- Pure Qasida Arithmetic Engine for macOS Calculator App ----
+// op: 0=none/eq, 1=add, 2=sub, 3=mul, 4=div, 5=mod, 6=pow, 7=sqrt(a), 8=pct(a*b/100), 9=fact(a)
+fn q_calc_isqrt(n: int) -> int {
+  if n <= 0 { return 0; }
+  let mut r = 1;
+  while (r + 1) * (r + 1) <= n && r < 1000000 {
+    r = r + 1;
+  }
+  return r;
+}
+
+fn q_calc_fact(n: int) -> int {
+  if n < 0 { return 0; }
+  let mut lim = n;
+  if lim > 20 { lim = 20; }
+  let mut r = 1;
+  let mut i = 2;
+  while i <= lim {
+    r = r * i;
+    i = i + 1;
+  }
+  return r;
+}
+
+fn q_calc_eval(a: int, op: int, b: int) -> int {
+  if op == 1 { return a + b; }
+  if op == 2 { return a - b; }
+  if op == 3 { return a * b; }
+  if op == 4 {
+    if b == 0 { return 0; }
+    return a / b;
+  }
+  if op == 5 {
+    if b == 0 { return 0; }
+    return a % b;
+  }
+  if op == 6 {
+    if b < 0 { return 0; }
+    let mut lim = b;
+    if lim > 40 { lim = 40; }
+    let mut r = 1;
+    let mut i = 0;
+    while i < lim {
+      r = r * a;
+      i = i + 1;
+    }
+    return r;
+  }
+  if op == 7 { return q_calc_isqrt(a); }
+  if op == 8 { return (a * b) / 100; }
+  if op == 9 { return q_calc_fact(a); }
+  return b;
+}
+
+// ---- Terminal Command History Index Navigation ----
+// cur: -1 means fresh input line; 0..count-1 indexes from newest (0) to oldest (count-1)
+// dir: -1 = Up (older), +1 = Down (newer)
+fn q_hist_step(cur: int, count: int, dir: int) -> int {
+  if count <= 0 { return -1; }
+  if dir < 0 {
+    let nxt = cur + 1;
+    if nxt >= count { return count - 1; }
+    return nxt;
+  }
+  let nxt = cur - 1;
+  if nxt < -1 { return -1; }
+  return nxt;
+}
+
+// ---- RGB Color Blending (0..256 alpha) ----
+fn q_color_mix(c1: int, c2: int, alpha256: int) -> int {
+  let mut a = alpha256;
+  if a < 0 { a = 0; }
+  if a > 256 { a = 256; }
+  let inv = 256 - a;
+  let r1 = (c1 >> 16) & 255;
+  let g1 = (c1 >> 8) & 255;
+  let b1 = c1 & 255;
+  let r2 = (c2 >> 16) & 255;
+  let g2 = (c2 >> 8) & 255;
+  let b2 = c2 & 255;
+  let r = (r1 * inv + r2 * a) >> 8;
+  let g = (g1 * inv + g2 * a) >> 8;
+  let b = (b1 * inv + b2 * a) >> 8;
+  return (r << 16) | (g << 8) | b;
+}
+
+// ---- Round-Robin Scheduler Selection Policy (0..3) ----
+// Returns next READY/RUN task PID in pure Qasida.
+fn q_sched_next_pid(cur: int, s0: int, s1: int, s2: int, s3: int) -> int {
+  let mut step = 1;
+  while step <= 4 {
+    let cand = (cur + step) % 4;
+    if cand == 0 && (s0 == 0 || s0 == 1) { return 0; }
+    if cand == 1 && (s1 == 0 || s1 == 1) { return 1; }
+    if cand == 2 && (s2 == 0 || s2 == 1) { return 2; }
+    if cand == 3 && (s3 == 0 || s3 == 1) { return 3; }
+    step = step + 1;
+  }
+  return 0;
+}
+
+// ---- Dock Icon Bounce Curve (pixels lifted upward) ----
+fn q_dock_bounce_y(age_ticks: int) -> int {
+  if age_ticks < 0 || age_ticks >= 36 { return 0; }
+  if age_ticks < 9 { return age_ticks; }
+  if age_ticks < 18 { return 18 - age_ticks; }
+  if age_ticks < 24 { return age_ticks - 18; }
+  if age_ticks < 30 { return 30 - age_ticks; }
+  return 0;
+}
+
+// ---- Self-test verifying all pure-Qasida desktop subsystems on boot ----
+fn q_desktop_selftest() -> int {
+  if q_menu_count(1) != 5 { return 0; }
+  if q_menu_hit_item(1, 6 + 22 * 2 + 5) != 2 { return 0; }
+  if q_wm_clamp_y(10, 200, 720) != 28 { return 0; }
+  if q_wm_tile_rect(1, 1280, 720, 2) <= 300 { return 0; }
+  if q_calc_eval(19, 1, 23) != 42 { return 0; }
+  if q_calc_eval(6, 3, 7) != 42 { return 0; }
+  if q_calc_eval(10, 4, 0) != 0 { return 0; }
+  if q_calc_eval(2, 6, 10) != 1024 { return 0; }
+  if q_calc_eval(144, 7, 0) != 12 { return 0; }
+  if q_calc_eval(5, 9, 0) != 120 { return 0; }
+  if q_hist_step(-1, 5, -1) != 0 { return 0; }
+  if q_hist_step(4, 5, -1) != 4 { return 0; }
+  if q_hist_step(0, 5, 1) != -1 { return 0; }
+  if q_sched_next_pid(0, 1, 0, 2, 3) != 1 { return 0; }
+  if q_sched_next_pid(1, 0, 1, 2, 3) != 0 { return 0; }
+  if q_dock_bounce_y(9) != 9 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}

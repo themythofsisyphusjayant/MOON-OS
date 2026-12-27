@@ -165,6 +165,19 @@ static const char *const g_pack5_app_names[37] = {
     "CUBE_SUM", "QUAD_SUM"
 };
 
+/* ---- Symbols compiled directly from uefi/desktop_qasida.fg (10th Qasida module) ---- */
+extern long long q_menu_count(long long menu_id);
+extern long long q_menu_hit_item(long long menu_id, long long rel_y);
+extern long long q_wm_clamp_x(long long x, long long w, long long sw);
+extern long long q_wm_clamp_y(long long y, long long h, long long sh);
+extern long long q_wm_tile_rect(long long win_id, long long sw, long long sh, long long field);
+extern long long q_calc_eval(long long a, long long op, long long b);
+extern long long q_hist_step(long long cur, long long count, long long dir);
+extern long long q_color_mix(long long c1, long long c2, long long alpha256);
+extern long long q_sched_next_pid(long long cur, long long s0, long long s1, long long s2, long long s3);
+extern long long q_dock_bounce_y(long long age_ticks);
+extern long long q_desktop_selftest(void);
+
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -401,7 +414,7 @@ static char g_input_buf[TERM_COLS];
 static int g_input_len = 0;
 
 /* ---- Step 6: macOS-Style Window Manager ---- */
-#define NUM_WINDOWS  7
+#define NUM_WINDOWS  8
 #define WIN_FINDER   0
 #define WIN_TERMINAL 1
 #define WIN_NOTES    2
@@ -409,6 +422,7 @@ static int g_input_len = 0;
 #define WIN_BITCHAT  4
 #define WIN_BROWSER  5
 #define WIN_APPS     6
+#define WIN_CALC     7
 
 typedef struct {
     int x, y, w, h;
@@ -421,7 +435,29 @@ typedef struct {
 } Window;
 
 static Window g_wins[NUM_WINDOWS];
-static int g_zorder[NUM_WINDOWS] = { WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+static int g_zorder[NUM_WINDOWS] = { WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+
+/* macOS top menubar dropdown menus (powered by desktop_qasida.fg) */
+static int g_menu_open = -1; /* -1=closed, 0=MOON, 1=File, 2=Edit, 3=View, 4=Window, 5=Help */
+static int g_menu_drop_x = 0;
+static int g_last_menu_x = 168;
+
+/* macOS Calculator app state (powered by q_calc_eval in desktop_qasida.fg) */
+static long long g_calc_acc = 0;
+static long long g_calc_cur = 0;
+static int g_calc_op = 0; /* 0=none,1=+,2=-,3=*,4=/,5=%,6=^,7=sqrt,8=pct,9=fact */
+static int g_calc_fresh = 1;
+static char g_calc_expr[32] = "";
+
+/* Terminal command history (Up/Down) + Clipboard + ANSI escape parser */
+#define TERM_HIST_MAX 16
+static char g_hist[TERM_HIST_MAX][TERM_COLS];
+static int g_hist_count = 0;
+static int g_hist_pos = -1;
+static char g_clipboard[TERM_COLS] = "";
+static int g_ansi_state = 0;
+static int g_ps2_e0 = 0;
+static int g_qwm_pass = 0;
 static char g_active_gen = 'A';
 static int g_gen_seq = 1;
 static uint64_t g_last_anim_tick = 0;
@@ -840,7 +876,108 @@ static int parse_win_name(const char *s) {
     if (kstrcasecmp(s, "SYS") == 0 || kstrcasecmp(s, "SYSTEM") == 0 || kstrcasecmp(s, "MEM") == 0 || kstrcasecmp(s, "3") == 0) return WIN_SYSTEM;
     if (kstrcasecmp(s, "BITCHAT") == 0 || kstrcasecmp(s, "BC") == 0 || kstrcasecmp(s, "CHAT") == 0 || kstrcasecmp(s, "4") == 0) return WIN_BITCHAT;
     if (kstrcasecmp(s, "BROWSER") == 0 || kstrcasecmp(s, "WEB") == 0 || kstrcasecmp(s, "NET") == 0 || kstrcasecmp(s, "5") == 0) return WIN_BROWSER;
+    if (kstrcasecmp(s, "APPS") == 0 || kstrcasecmp(s, "STORE") == 0 || kstrcasecmp(s, "6") == 0) return WIN_APPS;
+    if (kstrcasecmp(s, "CALC") == 0 || kstrcasecmp(s, "CALCULATOR") == 0 || kstrcasecmp(s, "7") == 0) return WIN_CALC;
     return -1;
+}
+
+static void wm_tile_all(void) {
+    long long sw = (long long)g_boot.fb_width;
+    long long sh = (long long)g_boot.fb_height;
+    for (int i = 0; i < 5; i++) {
+        g_wins[i].x = (int)q_wm_tile_rect(i, sw, sh, 0);
+        g_wins[i].y = (int)q_wm_tile_rect(i, sw, sh, 1);
+        g_wins[i].w = (int)q_wm_tile_rect(i, sw, sh, 2);
+        g_wins[i].h = (int)q_wm_tile_rect(i, sw, sh, 3);
+        g_wins[i].closed = 0;
+        g_wins[i].minimized = 0;
+        g_wins[i].zoomed = 0;
+    }
+    g_dirty = 1;
+}
+
+static void wm_next_window(void) {
+    int first = g_zorder[0];
+    for (int i = 0; i < NUM_WINDOWS - 1; i++) g_zorder[i] = g_zorder[i + 1];
+    g_zorder[NUM_WINDOWS - 1] = first;
+    g_wins[first].closed = 0;
+    g_wins[first].minimized = 0;
+    g_dirty = 1;
+}
+
+static void hist_push(const char *cmd) {
+    if (!cmd || !cmd[0]) return;
+    if (g_hist_count > 0 && kstrcasecmp(g_hist[0], cmd) == 0) {
+        g_hist_pos = -1;
+        return;
+    }
+    int max_move = (g_hist_count < TERM_HIST_MAX) ? g_hist_count : (TERM_HIST_MAX - 1);
+    for (int i = max_move; i > 0; i--) {
+        kstrcpy(g_hist[i], g_hist[i - 1], TERM_COLS);
+    }
+    kstrcpy(g_hist[0], cmd, TERM_COLS);
+    if (g_hist_count < TERM_HIST_MAX) g_hist_count++;
+    g_hist_pos = -1;
+}
+
+static void hist_move(int dir) {
+    int nxt = (int)q_hist_step(g_hist_pos, g_hist_count, dir);
+    g_hist_pos = nxt;
+    if (nxt < 0) {
+        g_input_len = 0;
+        g_input_buf[0] = 0;
+    } else {
+        kstrcpy(g_input_buf, g_hist[nxt], TERM_COLS);
+        g_input_len = (int)kstrlen(g_input_buf);
+    }
+    g_dirty = 1;
+}
+
+static void term_autocomplete(void) {
+    static const char *const CMDS[] = {
+        "HELP", "ABOUT", "APPS", "CALC", "CLEAR", "LS", "CD", "PWD", "CAT",
+        "WRITE", "MKDIR", "RM", "OPEN", "DISKLS", "DISKINFO", "DISKTEST",
+        "DISKRM", "SAVE", "LOAD", "NETINFO", "PING", "DNS", "GET", "BROWSE",
+        "SCHED", "PREEMPT", "CR3ISO", "KPAGING", "RING3", "PFTEST", "RUNELF",
+        "ELFTEST", "PS", "TOP", "MMUINFO", "BTINFO", "IDINFO", "AUDIT",
+        "CAPS", "SUP", "TILE", "QWM", "UPTIME", "XHCI", "NVME", "NOISE",
+        "BCSTAT", "BCSEND", "BCTAMPER", "BCOPEN", "ED25519", "MEM", "CPU"
+    };
+    if (g_input_len <= 0) return;
+    const char *match = 0;
+    int matches = 0;
+    int nb = (int)(sizeof(CMDS) / sizeof(CMDS[0]));
+    for (int i = 0; i < nb; i++) {
+        int ok = 1;
+        for (int k = 0; k < g_input_len; k++) {
+            char a = g_input_buf[k], b = CMDS[i][k];
+            if (a >= 'a' && a <= 'z') a = (char)(a - 32);
+            if (b >= 'a' && b <= 'z') b = (char)(b - 32);
+            if (a != b) { ok = 0; break; }
+        }
+        if (ok) { match = CMDS[i]; matches++; }
+    }
+    if (!match) {
+        const char *const *lists[5] = { g_extra_app_names, g_pack2_app_names, g_pack3_app_names, g_pack4_app_names, g_pack5_app_names };
+        const int lens[5] = { 40, 60, 100, 39, 37 };
+        for (int l = 0; l < 5; l++) {
+            for (int i = 0; i < lens[l]; i++) {
+                int ok = 1;
+                for (int k = 0; k < g_input_len; k++) {
+                    char a = g_input_buf[k], b = lists[l][i][k];
+                    if (a >= 'a' && a <= 'z') a = (char)(a - 32);
+                    if (b >= 'a' && b <= 'z') b = (char)(b - 32);
+                    if (a != b) { ok = 0; break; }
+                }
+                if (ok) { match = lists[l][i]; matches++; }
+            }
+        }
+    }
+    if (match && matches >= 1) {
+        kstrcpy(g_input_buf, match, TERM_COLS);
+        g_input_len = (int)kstrlen(g_input_buf);
+        g_dirty = 1;
+    }
 }
 
 static int kmemcmp(const void *a, const void *b, size_t n) {
@@ -1216,6 +1353,7 @@ static void exec_cmd(const char *line) {
     /* Tokenize cmd, arg1, rest */
     while (*line == ' ' || *line == '\t') line++;
     if (!*line) return;
+    hist_push(line);
 
     char cmd[24], arg1[24];
     int i = 0;
@@ -1231,11 +1369,49 @@ static void exec_cmd(const char *line) {
     char out[TERM_COLS], num[24];
 
     if (kstrcasecmp(cmd, "HELP") == 0) {
+        term_push("OS:   ABOUT QWM TILE CALC APPS PREEMPT DNS GET", 4);
         term_push("FS:   LS CD PWD MKDIR WRITE CAT RM OPEN", 4);
         term_push("DISK: PCI DISKINFO DISKLS SAVE LOAD DISKRM", 4);
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
-        term_push("MEM:  MEM ALLOC <n> FREE <id>  CPU  APPS", 4);
-        term_push("WM:   FOCUS MIN CLOSE ZOOM MOVE RESIZE <win>", 4);
+        term_push("KEYS: Up/Down=History Tab=Complete Esc=Close", 4);
+    } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
+        term_push("MOON-OS v26 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("10 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
+        term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
+        term_push("BitChat Noise XX + Ed25519 + Vault Seal", 2);
+    } else if (kstrcasecmp(cmd, "QWM") == 0) {
+        int ok = (int)q_desktop_selftest();
+        g_qwm_pass = ok;
+        term_push(ok ? "QASIDA_WM=PASS MODULES=10 APPS=300" : "QASIDA_WM=FAIL", ok ? 2 : 3);
+    } else if (kstrcasecmp(cmd, "TILE") == 0) {
+        wm_tile_all();
+        term_push("Tiled all windows (desktop_qasida.fg).", 2);
+    } else if (kstrcasecmp(cmd, "CALC") == 0) {
+        if (arg1[0] && rest[0]) {
+            long long a = katoi(arg1);
+            char opc = rest[0];
+            const char *bp = rest + 1;
+            while (*bp == ' ' || *bp == '\t') bp++;
+            long long b = katoi(bp);
+            int op = 0;
+            if (opc == '+') op = 1;
+            else if (opc == '-') op = 2;
+            else if (opc == '*') op = 3;
+            else if (opc == '/') op = 4;
+            else if (opc == '%') op = 5;
+            else if (opc == '^') op = 6;
+            else if (opc == '!') op = 9;
+            long long res = q_calc_eval(a, op, b);
+            g_calc_acc = res;
+            g_calc_cur = res;
+            g_calc_op = 0;
+            g_calc_fresh = 1;
+            kstrcpy(out, "CALC = ", sizeof(out));
+            kitoa(res, num); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+        }
+        wm_open(WIN_CALC);
     } else if (kstrcasecmp(cmd, "APPS") == 0) {
         term_push("300 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
         term_push("Core(24)+Ex(40)+P2(60)+P3(100)+P4(39)+P5(37)", 2);
@@ -2632,11 +2808,20 @@ static void draw_menubar(void) {
             break;
         }
     }
+    if (g_menu_open == 0) bb_round_rect(6, 4, 62, 20, 5, 0x2563EB, 220);
     bb_text(32, 10, "MOON", 0xFFFFFF, 1, 0);
     bb_text(78, 10, active_title, 0x9ED0FF, 1, 0);
     int menu_x = 78 + (int)kstrlen(active_title) * 8 + 24;
     if (menu_x < 168) menu_x = 168;
-    bb_text(menu_x, 10, "File  Edit  View  Window  Help", 0xD0D8E8, 1, 0);
+    g_last_menu_x = menu_x;
+    static const char *const mlbl[5] = { "File", "Edit", "View", "Window", "Help" };
+    static const int moff[5] = { 0, 48, 96, 144, 208 };
+    static const int mw[5]   = { 44, 44, 44, 60, 44 };
+    for (int m = 0; m < 5; m++) {
+        int mx0 = menu_x + moff[m];
+        if (g_menu_open == m + 1) bb_round_rect(mx0 - 6, 4, mw[m], 20, 5, 0x2563EB, 220);
+        bb_text(mx0, 10, mlbl[m], g_menu_open == m + 1 ? 0xFFFFFF : 0xD0D8E8, 1, 0);
+    }
 
     /* Right: CPU vendor | RAM | RTC clock */
     char right[96], num[24];
@@ -3182,6 +3367,134 @@ static void draw_apps_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 18, fy + 8, g_apps_result, flash ? 0x7EE787 : 0x9ED0FF, 1, (bw - 36) / 8);
 }
 
+static const char *const g_calc_keys[20] = {
+    "C",  "SQ", "n!", "/",
+    "7",  "8",  "9",  "*",
+    "4",  "5",  "6",  "-",
+    "1",  "2",  "3",  "+",
+    "0",  "%",  "^",  "="
+};
+
+static void draw_calc_body(Window *w, int x, int y, int bw, int bh) {
+    bb_rect(x, y, bw, bh, 0x131722);
+    /* Display area */
+    bb_round_rect(x + 10, y + 10, bw - 20, 56, 8, 0x0B0E16, 255);
+    bb_round_border(x + 10, y + 10, bw - 20, 56, 8, 0x2DD4BF, 110);
+    bb_text(x + 18, y + 16, g_calc_expr[0] ? g_calc_expr : "Qasida Calc", 0x64748B, 1, (bw - 36) / 8);
+    char num[24];
+    kitoa(g_calc_cur, num);
+    int nw = (int)kstrlen(num) * 16;
+    int sc = (nw > bw - 36) ? 1 : 2;
+    if (sc == 1) nw = (int)kstrlen(num) * 8;
+    bb_text(x + bw - 20 - nw, sc == 2 ? y + 36 : y + 40, num, 0xFFFFFF, sc, 0);
+
+    /* 5x4 macOS keypad */
+    int cols = 4, rows = 5;
+    int gx = 8, gy = 8;
+    int cw = (bw - 20 - (cols - 1) * gx) / cols;
+    int ch = (bh - 84 - (rows - 1) * gy) / rows;
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+            int idx = r * cols + c;
+            int kx = x + 10 + c * (cw + gx);
+            int ky = y + 76 + r * (ch + gy);
+            int hov = q_hit_rect(g_mx, g_my, kx, ky, cw, ch);
+            uint32_t bg = 0x262E44;
+            if (r == 0 && c < 3) bg = 0x374151; /* top utility keys */
+            if (c == 3) bg = (idx == 19) ? 0x10B981 : 0xEA580C; /* orange ops, emerald = */
+            if (hov) bg = (uint32_t)q_color_mix(bg, 0xFFFFFF, 55);
+            bb_round_rect(kx, ky, cw, ch, 8, bg, 255);
+            const char *lbl = g_calc_keys[idx];
+            int lw = (int)kstrlen(lbl) * 8;
+            bb_text(kx + (cw - lw) / 2, ky + (ch - 8) / 2, lbl, 0xFFFFFF, 1, 0);
+        }
+    }
+}
+
+static const char *menu_item_label(int menu_id, int item) {
+    static const char *const M0[4] = { "About MOON-OS", "System Monitor", "App Store (300)", "Calculator" };
+    static const char *const M1[5] = { "New Note", "Open Finder", "NVMe Disk", "Save Note->Disk", "Disk Self-Test" };
+    static const char *const M2[4] = { "Clear Terminal", "Spotlight    ^K", "Copy Last Line", "Paste Clipboard" };
+    static const char *const M3[4] = { "Tile Windows", "Overview Tab", "Tasks Tab", "Open Browser" };
+    static const char *const M4[5] = { "Minimize Active", "Zoom / Restore", "Minimize All", "Show All", "Next Window" };
+    static const char *const M5[4] = { "Show Commands", "Key Shortcuts", "Verify Audit", "Preempt Test" };
+    if (menu_id == 0 && item >= 0 && item < 4) return M0[item];
+    if (menu_id == 1 && item >= 0 && item < 5) return M1[item];
+    if (menu_id == 2 && item >= 0 && item < 4) return M2[item];
+    if (menu_id == 3 && item >= 0 && item < 4) return M3[item];
+    if (menu_id == 4 && item >= 0 && item < 5) return M4[item];
+    if (menu_id == 5 && item >= 0 && item < 4) return M5[item];
+    return "";
+}
+
+static void exec_menu_action(int menu_id, int item) {
+    g_menu_open = -1;
+    if (menu_id == 0) {
+        if (item == 0) exec_cmd("ABOUT");
+        else if (item == 1) wm_open(WIN_SYSTEM);
+        else if (item == 2) wm_open(WIN_APPS);
+        else if (item == 3) wm_open(WIN_CALC);
+    } else if (menu_id == 1) {
+        if (item == 0) { g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_is_elf = 0; g_notes_sealed = 0; g_notes_focus = 1; wm_open(WIN_NOTES); }
+        else if (item == 1) { g_finder_mode = 0; wm_open(WIN_FINDER); }
+        else if (item == 2) { g_finder_mode = 1; g_disk_count = fat32_list_root(g_disk_entries, 16); wm_open(WIN_FINDER); }
+        else if (item == 3) exec_cmd("NOTESAVE");
+        else if (item == 4) exec_cmd("DISKTEST");
+    } else if (menu_id == 2) {
+        if (item == 0) exec_cmd("CLEAR");
+        else if (item == 1) { g_spot_open = 1; }
+        else if (item == 2) {
+            if (g_term_count > 0) {
+                kstrcpy(g_clipboard, g_term_lines[g_term_count - 1], TERM_COLS);
+                term_push("Copied last line to clipboard.", 4);
+            }
+        } else if (item == 3) {
+            if (g_clipboard[0]) {
+                kstrcat(g_input_buf, g_clipboard, TERM_COLS);
+                g_input_len = (int)kstrlen(g_input_buf);
+            }
+        }
+    } else if (menu_id == 3) {
+        if (item == 0) wm_tile_all();
+        else if (item == 1) { g_sys_tab = 0; wm_open(WIN_SYSTEM); }
+        else if (item == 2) { g_sys_tab = 1; wm_open(WIN_SYSTEM); }
+        else if (item == 3) wm_open(WIN_BROWSER);
+    } else if (menu_id == 4) {
+        int top = g_zorder[NUM_WINDOWS - 1];
+        if (item == 0) { g_wins[top].minimized = 1; }
+        else if (item == 1) { wm_zoom(top); }
+        else if (item == 2) { for (int i = 0; i < NUM_WINDOWS; i++) g_wins[i].minimized = 1; }
+        else if (item == 3) { for (int i = 0; i < NUM_WINDOWS; i++) { g_wins[i].closed = 0; g_wins[i].minimized = 0; } }
+        else if (item == 4) wm_next_window();
+    } else if (menu_id == 5) {
+        if (item == 0) exec_cmd("HELP");
+        else if (item == 1) term_push("Keys: Up/Dn=History Tab=Complete Esc=Close", 5);
+        else if (item == 2) exec_cmd("AUDIT");
+        else if (item == 3) exec_cmd("PREEMPT");
+    }
+    g_dirty = 1;
+}
+
+static void draw_menu_dropdown(void) {
+    if (g_menu_open < 0 || g_menu_open > 5) return;
+    int cnt = (int)q_menu_count(g_menu_open);
+    if (cnt <= 0) return;
+    int mw = 172;
+    int mh = cnt * 22 + 12;
+    int mx = g_menu_drop_x;
+    int my = 28;
+    if (mx + mw > (int)g_boot.fb_width - 8) mx = (int)g_boot.fb_width - mw - 8;
+    bb_round_rect(mx + 4, my + 5, mw, mh, 8, 0x000000, 120);
+    bb_round_rect(mx, my, mw, mh, 8, 0x161D2F, 244);
+    bb_round_border(mx, my, mw, mh, 8, 0x60A5FA, 130);
+    for (int i = 0; i < cnt; i++) {
+        int ry = my + 6 + i * 22;
+        int hov = q_hit_rect(g_mx, g_my, mx + 4, ry, mw - 8, 20);
+        if (hov) bb_round_rect(mx + 4, ry, mw - 8, 20, 5, 0x2563EB, 235);
+        bb_text(mx + 12, ry + 6, menu_item_label(g_menu_open, i), hov ? 0xFFFFFF : 0xE2E8F0, 1, 0);
+    }
+}
+
 static void draw_window(int id, int focused) {
     Window *w = &g_wins[id];
     if (w->closed || w->minimized) return;
@@ -3207,6 +3520,7 @@ static void draw_window(int id, int focused) {
     else if (id == WIN_BITCHAT) draw_bitchat_body(w, bx, by, bw, bh);
     else if (id == WIN_BROWSER) draw_browser_body(w, bx, by, bw, bh);
     else if (id == WIN_APPS)    draw_apps_body(w, bx, by, bw, bh);
+    else if (id == WIN_CALC)    draw_calc_body(w, bx, by, bw, bh);
 
     /* Qubes-style Trust-Colored Borders (PERFECT_OS_PLAN #5) */
     uint32_t tcol = 0x58A6FF; /* default trusted local */
@@ -3216,6 +3530,7 @@ static void draw_window(int id, int focused) {
     if (id == WIN_TERMINAL)tcol = 0x79C0FF; /* Steel Blue: Core Shell */
     if (id == WIN_BROWSER) tcol = 0xF97316; /* Red-Orange: Untrusted Net! */
     if (id == WIN_APPS)    tcol = 0x38BDF8; /* Cyan/Sky: Native App Store */
+    if (id == WIN_CALC)    tcol = 0x2DD4BF; /* Teal: Qasida Calculator */
     bb_round_border(w->x, w->y, w->w, w->h, 10, tcol, focused ? 200 : 95);
     for (int i = 0; i < 3; i++) {
         int off = 5 + i * 4;
@@ -3237,23 +3552,21 @@ static void draw_dock(void) {
     bb_round_rect(dx, dy, dock_w, dock_h, 18, 0x161B2A, 175);
     bb_round_border(dx, dy, dock_w, dock_h, 18, 0xFFFFFF, 75);
 
-    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9 };
-    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A" };
-    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps" };
+    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488 };
+    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=" };
+    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc" };
 
     for (int i = 0; i < NUM_WINDOWS; i++) {
         int ix = dx + pad + i * (icon_sz + gap);
         int base_iy = dy + 8;
         int hov = q_hit_rect(g_mx, g_my, ix - 4, base_iy - 10, icon_sz + 8, icon_sz + 18);
         int lift = hov ? -5 : 0;
-        /* Active click bounce animation */
+        /* Active click bounce animation computed in pure Qasida (desktop_qasida.fg) */
         if (i == g_dock_bounce_win) {
-            uint64_t age = g_pit_ticks - g_dock_bounce_tick;
-            if (age < 12ULL) lift -= 11;
-            else if (age < 22ULL) lift -= 4;
-            else if (age < 32ULL) lift -= 8;
-            else if (age < 40ULL) lift -= 2;
-            else g_dock_bounce_win = -1;
+            long long age = (long long)(g_pit_ticks - g_dock_bounce_tick);
+            int by = (int)q_dock_bounce_y(age);
+            lift -= by;
+            if (age >= 36) g_dock_bounce_win = -1;
         }
         int iy = base_iy + lift;
         if (hov || i == g_dock_bounce_win) {
@@ -3369,6 +3682,10 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "BitChat (E2EE Mesh)",         "",                0, WIN_BITCHAT },
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
         { "App Store (300 Qasida Apps)", "",                0, WIN_APPS },
+        { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
+        { "ABOUT    (MOON-OS v26)",      "ABOUT",           1, -1 },
+        { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
+        { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
         { "DISKTEST (Multi-Sec FAT32)",  "DISKTEST",        1, -1 },
         { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
@@ -3486,6 +3803,7 @@ static void render_desktop(void) {
     }
     draw_dock();
     if (g_spot_open) draw_spotlight();
+    if (g_menu_open >= 0) draw_menu_dropdown();
     draw_cursor(g_mx, g_my);
 
     /* Present double buffer to real UEFI GOP linear framebuffer */
@@ -3543,9 +3861,32 @@ static char scancode_to_ascii(uint8_t sc, int shift) {
 }
 
 static void handle_char(char c) {
-    if (c == 27) { /* ESC dismisses Spotlight or exits Notes edit mode */
+    /* ANSI escape sequences from serial terminal: ESC [ A = Up, ESC [ B = Down */
+    if (g_ansi_state == 1) {
+        if (c == '[') { g_ansi_state = 2; return; }
+        g_ansi_state = 0;
+    } else if (g_ansi_state == 2) {
+        g_ansi_state = 0;
+        if (c == 'A') { hist_move(-1); return; }
+        if (c == 'B') { hist_move(1); return; }
+        return;
+    }
+    if (c == 27) { /* ESC dismisses dropdown, Spotlight, or exits Notes edit mode */
+        if (g_menu_open >= 0) { g_menu_open = -1; g_dirty = 1; return; }
         if (g_spot_open) { g_spot_open = 0; g_dirty = 1; return; }
         if (g_notes_focus) { g_notes_focus = 0; g_dirty = 1; return; }
+        g_ansi_state = 1;
+        return;
+    }
+    if (c == 11) { /* Ctrl+K toggles Spotlight search */
+        g_menu_open = -1;
+        g_spot_open = !g_spot_open;
+        g_dirty = 1;
+        return;
+    }
+    if (c == 12 && !g_spot_open && !g_notes_focus) { /* Ctrl+L clears Terminal */
+        g_term_count = 0;
+        g_dirty = 1;
         return;
     }
     if (g_spot_open) {
@@ -3603,12 +3944,17 @@ static void handle_char(char c) {
         g_dirty = 1;
         return;
     }
+    if (c == '\t') {
+        term_autocomplete();
+        return;
+    }
     if (c == '\r') {
         g_last_cr = 1;
         g_input_buf[g_input_len] = 0;
         exec_cmd(g_input_buf);
         g_input_len = 0;
         g_input_buf[0] = 0;
+        g_hist_pos = -1;
         g_dirty = 1;
         return;
     }
@@ -3618,6 +3964,7 @@ static void handle_char(char c) {
         exec_cmd(g_input_buf);
         g_input_len = 0;
         g_input_buf[0] = 0;
+        g_hist_pos = -1;
         g_dirty = 1;
         return;
     }
@@ -3636,7 +3983,7 @@ static void handle_char(char c) {
 
 static void handle_mouse_click(int x, int y) {
     int W = (int)g_boot.fb_width, H = (int)g_boot.fb_height;
-    /* 0a. Menubar Spotlight [Search] pill */
+    /* 0a. Menubar Spotlight [Search] pill & interactive macOS dropdown menus */
     if (y < 28) {
         char right[96], num[24];
         kstrcpy(right, g_boot.cpu_vendor, sizeof(right));
@@ -3645,10 +3992,48 @@ static void handle_mouse_click(int x, int y) {
         kstrcat(right, " MB  |  00:00", sizeof(right));
         int spx = W - (int)kstrlen(right) * 8 - 16 - 82;
         if (q_hit_rect(x, y, spx, 4, 70, 20)) {
+            g_menu_open = -1;
             g_spot_open = !g_spot_open;
             g_dirty = 1;
             return;
         }
+        if (q_hit_rect(x, y, 6, 0, 62, 28)) {
+            g_spot_open = 0;
+            g_menu_open = (g_menu_open == 0) ? -1 : 0;
+            g_menu_drop_x = 6;
+            g_dirty = 1;
+            return;
+        }
+        static const int moff[5] = { 0, 48, 96, 144, 208 };
+        static const int mw[5]   = { 44, 44, 44, 60, 44 };
+        for (int m = 0; m < 5; m++) {
+            int mx0 = g_last_menu_x + moff[m] - 6;
+            if (q_hit_rect(x, y, mx0, 0, mw[m], 28)) {
+                g_spot_open = 0;
+                g_menu_open = (g_menu_open == m + 1) ? -1 : (m + 1);
+                g_menu_drop_x = mx0;
+                g_dirty = 1;
+                return;
+            }
+        }
+        g_menu_open = -1;
+        g_dirty = 1;
+        return;
+    }
+    /* 0a2. Active menubar dropdown panel clicks (row hit-test in pure Qasida!) */
+    if (g_menu_open >= 0) {
+        int cnt = (int)q_menu_count(g_menu_open);
+        int mw = 172, mh = cnt * 22 + 12;
+        int mx = g_menu_drop_x;
+        if (mx + mw > W - 8) mx = W - mw - 8;
+        if (q_hit_rect(x, y, mx, 28, mw, mh)) {
+            int item = (int)q_menu_hit_item(g_menu_open, y - 28);
+            if (item >= 0) exec_menu_action(g_menu_open, item);
+        } else {
+            g_menu_open = -1;
+            g_dirty = 1;
+        }
+        return;
     }
     /* 0b. Spotlight overlay clicks (chips, result rows, or click-outside close) */
     if (g_spot_open) {
@@ -3846,6 +4231,72 @@ static void handle_mouse_click(int x, int y) {
                 }
             }
         }
+        /* macOS Calculator keypad powered 100% by Qasida q_calc_eval() */
+        if (id == WIN_CALC) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int cols = 4, rows = 5, gx = 8, gy = 8;
+            int cw = (bw - 20 - (cols - 1) * gx) / cols;
+            int ch = (bh - 84 - (rows - 1) * gy) / rows;
+            for (int r = 0; r < rows; r++) {
+                for (int c = 0; c < cols; c++) {
+                    int idx = r * cols + c;
+                    int kx = bx + 10 + c * (cw + gx);
+                    int ky = by + 76 + r * (ch + gy);
+                    if (q_hit_rect(x, y, kx, ky, cw, ch)) {
+                        const char *k = g_calc_keys[idx];
+                        if (k[0] >= '0' && k[0] <= '9') {
+                            int d = k[0] - '0';
+                            if (g_calc_fresh) { g_calc_cur = d; g_calc_fresh = 0; }
+                            else if (g_calc_cur < 999999999999LL && g_calc_cur > -999999999999LL) {
+                                g_calc_cur = g_calc_cur * 10 + d;
+                            }
+                        } else if (idx == 0) { /* C */
+                            g_calc_acc = 0; g_calc_cur = 0; g_calc_op = 0; g_calc_fresh = 1;
+                            g_calc_expr[0] = 0;
+                        } else if (idx == 1) { /* SQ */
+                            g_calc_cur = q_calc_eval(g_calc_cur, 7, 0);
+                            kstrcpy(g_calc_expr, "sqrt (Qasida)", sizeof(g_calc_expr));
+                            g_calc_fresh = 1;
+                        } else if (idx == 2) { /* n! */
+                            g_calc_cur = q_calc_eval(g_calc_cur, 9, 0);
+                            kstrcpy(g_calc_expr, "fact (Qasida)", sizeof(g_calc_expr));
+                            g_calc_fresh = 1;
+                        } else if (idx == 19) { /* = */
+                            if (g_calc_op != 0) {
+                                g_calc_cur = q_calc_eval(g_calc_acc, g_calc_op, g_calc_cur);
+                                g_calc_acc = g_calc_cur;
+                                g_calc_op = 0;
+                            }
+                            kstrcpy(g_calc_expr, "= (Qasida)", sizeof(g_calc_expr));
+                            g_calc_fresh = 1;
+                        } else {
+                            int new_op = 0;
+                            if (k[0] == '+') new_op = 1;
+                            else if (k[0] == '-') new_op = 2;
+                            else if (k[0] == '*') new_op = 3;
+                            else if (k[0] == '/') new_op = 4;
+                            else if (k[0] == '%') new_op = 5;
+                            else if (k[0] == '^') new_op = 6;
+                            if (g_calc_op != 0 && !g_calc_fresh) {
+                                g_calc_acc = q_calc_eval(g_calc_acc, g_calc_op, g_calc_cur);
+                                g_calc_cur = g_calc_acc;
+                            } else {
+                                g_calc_acc = g_calc_cur;
+                            }
+                            g_calc_op = new_op;
+                            char num[24]; kitoa(g_calc_acc, num);
+                            kstrcpy(g_calc_expr, num, sizeof(g_calc_expr));
+                            kstrcat(g_calc_expr, " ", sizeof(g_calc_expr));
+                            kstrcat(g_calc_expr, k, sizeof(g_calc_expr));
+                            g_calc_fresh = 1;
+                        }
+                        g_dirty = 1;
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         /* Vault & System Activity Monitor tab bar: [Overview] [Tasks] */
         if (id == WIN_SYSTEM) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
@@ -3989,8 +4440,8 @@ static void handle_mouse_rel(int dx, int dy_screen, int btn) {
     if (g_drag_win >= 0 && g_mbtn) {
         Window *dw = &g_wins[g_drag_win];
         if (g_drag_mode == 1) {
-            dw->x = (int)q_clamp(g_mx - g_drag_ox, 0, (long long)g_boot.fb_width - 80);
-            dw->y = (int)q_clamp(g_my - g_drag_oy, 28, (long long)g_boot.fb_height - 80);
+            dw->x = (int)q_wm_clamp_x(g_mx - g_drag_ox, dw->w, (long long)g_boot.fb_width);
+            dw->y = (int)q_wm_clamp_y(g_my - g_drag_oy, dw->h, (long long)g_boot.fb_height);
         } else if (g_drag_mode == 2) {
             dw->w = (int)q_clamp(g_mx - g_drag_ox, dw->min_w, (long long)g_boot.fb_width - dw->x - 4);
             dw->h = (int)q_clamp(g_my - g_drag_oy, dw->min_h, (long long)g_boot.fb_height - dw->y - 68);
@@ -4023,7 +4474,14 @@ static void poll_input(void) {
                 handle_mouse_rel(dx, -dy, g_mouse_pkt[0] & 1);
             }
         } else {
-            /* Keyboard scancode */
+            /* Keyboard scancode (with extended 0xE0 Up/Down arrows for command history) */
+            if (data == 0xE0) { g_ps2_e0 = 1; continue; }
+            if (g_ps2_e0) {
+                g_ps2_e0 = 0;
+                if (data == 0x48) { hist_move(-1); continue; } /* Up arrow */
+                if (data == 0x50) { hist_move(1); continue; }  /* Down arrow */
+                continue;
+            }
             if (data == 0x2A || data == 0x36) g_shift = 1;
             else if (data == 0xAA || data == 0xB6) g_shift = 0;
             else if (!(data & 0x80)) {
@@ -4131,7 +4589,10 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_NOTES]    = (Window){ 912, 470, 344, 156, 912, 470, 344, 156, 260, 130, 0, 0, 0, "Notes" };
     g_wins[WIN_BROWSER]  = (Window){ 440, 110, 440, 320, 440, 110, 440, 320, 300, 200, 1, 0, 0, "Browser" };
     g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (300)" };
+    g_wins[WIN_CALC]     = (Window){ 980, 108, 256, 322, 980, 108, 256, 322, 220, 280, 1, 0, 0, "Calculator" };
     wm_focus(WIN_TERMINAL);
+    g_qwm_pass = (int)q_desktop_selftest();
+    serial_puts(g_qwm_pass ? "QASIDA_WM=PASS\r\n" : "QASIDA_WM=FAIL\r\n");
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
     bitchat_init();
