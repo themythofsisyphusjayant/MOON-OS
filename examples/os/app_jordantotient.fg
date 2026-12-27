@@ -1,0 +1,28 @@
+// jordantotient — daily-ten 27 Dec 2026 (OS track).
+// Jordan totient J2(n) = n^2 * product over p|n of (1 - 1/p^2).
+// J2(1)=1; J2(2)=3; J2(6)=24; J2(12)=96.
+fn jordantotient(n: int) -> int {
+    let mut rest: int = n;
+    let mut result: int = n * n;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            result = result / (p * p) * (p * p - 1);
+            while rest % p == 0 {
+                rest = rest / p;
+            }
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        result = result / (rest * rest) * (rest * rest - 1);
+    }
+    return result;
+}
+
+fn main() {
+    println(jordantotient(1));
+    println(jordantotient(2));
+    println(jordantotient(6));
+    println(jordantotient(12));
+}

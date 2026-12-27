@@ -1,0 +1,30 @@
+// liouville — daily-ten 27 Dec 2026 (OS track).
+// Liouville function lambda(n) = (-1)^Omega(n), Omega counts
+// prime factors with multiplicity.
+// lambda(1)=1; lambda(2)=-1; lambda(4)=1; lambda(12)=-1.
+fn liouville(n: int) -> int {
+    let mut rest: int = n;
+    let mut total: int = 0;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            total = total + 1;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        total = total + 1;
+    }
+    if total % 2 == 0 {
+        return 1;
+    }
+    return 0 - 1;
+}
+
+fn main() {
+    println(liouville(1));
+    println(liouville(2));
+    println(liouville(4));
+    println(liouville(12));
+}

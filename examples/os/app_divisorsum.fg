@@ -1,0 +1,21 @@
+// divisorsum — daily-ten 27 Dec 2026 (OS track).
+// sigma(n): sum of all positive divisors of n.
+// sigma(1)=1; sigma(6)=12; sigma(12)=28; sigma(28)=56.
+fn divisorsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(divisorsum(1));
+    println(divisorsum(6));
+    println(divisorsum(12));
+    println(divisorsum(28));
+}

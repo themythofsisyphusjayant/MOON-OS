@@ -1,0 +1,28 @@
+// primeomega — daily-ten 27 Dec 2026 (OS track).
+// omega(n): number of distinct prime factors of n.
+// omega(1)=0; omega(12)=2; omega(30)=3; omega(64)=1.
+fn primeomega(n: int) -> int {
+    let mut rest: int = n;
+    let mut distinct: int = 0;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            distinct = distinct + 1;
+            while rest % p == 0 {
+                rest = rest / p;
+            }
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        distinct = distinct + 1;
+    }
+    return distinct;
+}
+
+fn main() {
+    println(primeomega(1));
+    println(primeomega(12));
+    println(primeomega(30));
+    println(primeomega(64));
+}

@@ -1,0 +1,27 @@
+// sopfr — daily-ten 27 Dec 2026 (OS track).
+// sopfr(n): sum of prime factors with multiplicity.
+// sopfr(1)=0; sopfr(12)=2+2+3=7; sopfr(30)=2+3+5=10;
+// sopfr(100)=2+2+5+5=14.
+fn sopfr(n: int) -> int {
+    let mut rest: int = n;
+    let mut total: int = 0;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            total = total + p;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        total = total + rest;
+    }
+    return total;
+}
+
+fn main() {
+    println(sopfr(1));
+    println(sopfr(12));
+    println(sopfr(30));
+    println(sopfr(100));
+}

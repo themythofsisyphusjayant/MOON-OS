@@ -1,0 +1,28 @@
+// dedekindpsi — daily-ten 27 Dec 2026 (OS track).
+// Dedekind psi(n) = n * product over p|n of (1 + 1/p).
+// psi(1)=1; psi(2)=3; psi(6)=12; psi(12)=24.
+fn dedekindpsi(n: int) -> int {
+    let mut rest: int = n;
+    let mut result: int = n;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            result = result / p * (p + 1);
+            while rest % p == 0 {
+                rest = rest / p;
+            }
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        result = result / rest * (rest + 1);
+    }
+    return result;
+}
+
+fn main() {
+    println(dedekindpsi(1));
+    println(dedekindpsi(2));
+    println(dedekindpsi(6));
+    println(dedekindpsi(12));
+}

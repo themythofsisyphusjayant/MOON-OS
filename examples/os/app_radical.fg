@@ -1,0 +1,28 @@
+// radical — daily-ten 27 Dec 2026 (OS track).
+// rad(n): product of the distinct prime factors of n.
+// rad(1)=1; rad(12)=6; rad(72)=6; rad(100)=10.
+fn radical(n: int) -> int {
+    let mut rest: int = n;
+    let mut product: int = 1;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            product = product * p;
+            while rest % p == 0 {
+                rest = rest / p;
+            }
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        product = product * rest;
+    }
+    return product;
+}
+
+fn main() {
+    println(radical(1));
+    println(radical(12));
+    println(radical(72));
+    println(radical(100));
+}

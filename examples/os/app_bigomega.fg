@@ -1,0 +1,26 @@
+// bigomega — daily-ten 27 Dec 2026 (OS track).
+// Omega(n): prime factors counted with multiplicity.
+// Omega(1)=0; Omega(12)=3; Omega(64)=6; Omega(72)=5.
+fn bigomega(n: int) -> int {
+    let mut rest: int = n;
+    let mut total: int = 0;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            total = total + 1;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        total = total + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(bigomega(1));
+    println(bigomega(12));
+    println(bigomega(64));
+    println(bigomega(72));
+}

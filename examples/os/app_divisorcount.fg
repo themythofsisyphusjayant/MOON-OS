@@ -1,0 +1,21 @@
+// divisorcount — daily-ten 27 Dec 2026 (OS track).
+// d(n): number of positive divisors of n.
+// d(1)=1; d(12)=6; d(36)=9; d(100)=9.
+fn divisorcount(n: int) -> int {
+    let mut count: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            count = count + 1;
+        }
+        d = d + 1;
+    }
+    return count;
+}
+
+fn main() {
+    println(divisorcount(1));
+    println(divisorcount(12));
+    println(divisorcount(36));
+    println(divisorcount(100));
+}
