@@ -1995,13 +1995,47 @@ static void exec_cmd(const char *line) {
         uint8_t ip[4] = {10, 0, 2, 2};
         uint16_t port = 8080;
         const char *path = "/";
-        if (arg1[0]) {
-            const char *p = arg1;
-            for (int k = 0; k < 4; k++) {
-                ip[k] = (uint8_t)katoi(p);
-                while (*p && *p != '.') p++;
-                if (*p == '.') p++;
+        const char *host_hdr = arg1[0] ? arg1 : "10.0.2.2";
+        int is_ip = 1;
+        int dots = 0;
+        if (!arg1[0]) {
+            is_ip = 1;
+        } else {
+            for (const char *p = arg1; *p; p++) {
+                if (*p == '.') dots++;
+                else if (*p < '0' || *p > '9') { is_ip = 0; break; }
             }
+            if (dots != 3) is_ip = 0;
+        }
+        if (is_ip) {
+            if (arg1[0]) {
+                const char *p = arg1;
+                for (int k = 0; k < 4; k++) {
+                    ip[k] = (uint8_t)katoi(p);
+                    while (*p && *p != '.') p++;
+                    if (*p == '.') p++;
+                }
+            }
+            port = 8080;
+        } else {
+            uint32_t ttl = 0;
+            int cached = 0;
+            int dr = dns_resolve(arg1, ip, &ttl, &cached);
+            if (dr != 0) {
+                kstrcpy(out, "GET DNS FAIL: ", sizeof(out)); kstrcat(out, arg1, sizeof(out));
+                kstrcat(out, " rc=", sizeof(out)); kitoa(dr, num); kstrcat(out, num, sizeof(out));
+                term_push(out, 3);
+                return;
+            }
+            kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, arg1, sizeof(out));
+            kstrcat(out, " -> ", sizeof(out));
+            kutoa(ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[3], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, cached ? " (CACHE)" : " (UDP)", sizeof(out));
+            term_push(out, 4);
+            port = 80;
         }
         if (rest[0]) {
             port = (uint16_t)katoi(rest);
@@ -2012,12 +2046,13 @@ static void exec_cmd(const char *line) {
             if (*sp) path = sp;
         }
         kstrcpy(g_http_url, "http://", sizeof(g_http_url));
-        kutoa(ip[0], num, 10); kstrcat(g_http_url, num, sizeof(g_http_url)); kstrcat(g_http_url, ".", sizeof(g_http_url));
-        kutoa(ip[1], num, 10); kstrcat(g_http_url, num, sizeof(g_http_url)); kstrcat(g_http_url, ".", sizeof(g_http_url));
-        kutoa(ip[2], num, 10); kstrcat(g_http_url, num, sizeof(g_http_url)); kstrcat(g_http_url, ".", sizeof(g_http_url));
-        kutoa(ip[3], num, 10); kstrcat(g_http_url, num, sizeof(g_http_url)); kstrcat(g_http_url, ":", sizeof(g_http_url));
-        kutoa(port, num, 10); kstrcat(g_http_url, num, sizeof(g_http_url)); kstrcat(g_http_url, path, sizeof(g_http_url));
-        int rc = tcp_http_get(ip, port, path);
+        kstrcat(g_http_url, host_hdr, sizeof(g_http_url));
+        if (port != 80) {
+            kstrcat(g_http_url, ":", sizeof(g_http_url));
+            kutoa(port, num, 10); kstrcat(g_http_url, num, sizeof(g_http_url));
+        }
+        kstrcat(g_http_url, path, sizeof(g_http_url));
+        int rc = tcp_http_get_host(ip, port, path, host_hdr);
         if (rc > 0) {
             audit_append("NET:HTTP_GET_OK");
             kstrcpy(out, "HTTP OK (", sizeof(out)); kutoa((uint64_t)rc, num, 10);
@@ -3007,7 +3042,7 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
     int ry = y + 98;
     char ln[80];
     int p = 0;
-    const char *src = g_http_ok ? g_http_body : "Run in Terminal: GET 10.0.2.2 8080 /\nUses real TCP 3-way handshake + HTTP/1.0\nover Intel e1000e DMA descriptor rings.";
+    const char *src = g_http_ok ? g_http_body : "Run in Terminal: GET example.com 80 /\nor GET 10.0.2.2 8080 /\nDNS (UDP 53) + TCP 3-way + HTTP/1.0 Host:";
     for (int i = 0; src[i] && ry + 12 < y + bh - 6; i++) {
         if (src[i] == '\n' || p >= max_cols || p >= 78) {
             ln[p] = 0;
@@ -3740,7 +3775,7 @@ static void handle_mouse_click(int x, int y) {
                     if (bi == 0) {
                         kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
                         kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "MOON-OS v21 Web Compartment\n- 263 Qasida apps + 22 Unix/crypto utils\n- 100Hz RR sched + Activity Monitor + ELF64\n- RFC 1035 UDP DNS (10.0.2.3:53) + e1000e\n- Run: DNS <host> | GET 10.0.2.2 <port> /", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "MOON-OS v23 Web Compartment\n- 263 Qasida apps + 22 Unix/crypto utils\n- 100Hz RR sched + Activity Monitor + ELF64\n- Auto DNS (UDP 53) + TCP/HTTP Host: header\n- Run: GET example.com 80 /", sizeof(g_http_body));
                     } else if (bi == 1) {
                         kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
                         kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));

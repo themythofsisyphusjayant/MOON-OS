@@ -83,7 +83,7 @@ static int tcp_send_seg(const uint8_t dst_ip[4], uint16_t sport, uint16_t dport,
 }
 
 static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
-    int in_tag = 0, p = 0, body_started = 0;
+    int in_tag = 0, in_skip = 0, p = 0, body_started = 0;
     int tag_len = 0;
     char tag_buf[12];
     /* Skip HTTP headers (\r\n\r\n) */
@@ -102,9 +102,17 @@ static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
         if (c == '>') {
             in_tag = 0;
             tag_buf[tag_len < 11 ? tag_len : 11] = 0;
-            int is_nl = (tag_buf[0] == '/' && (tag_buf[1] == 'h' || tag_buf[1] == 'p' || tag_buf[1] == 'd' || tag_buf[1] == 'l')) ||
+            if ((tag_buf[0] == 's' && tag_buf[1] == 't' && tag_buf[2] == 'y') ||
+                (tag_buf[0] == 's' && tag_buf[1] == 'c' && tag_buf[2] == 'r')) {
+                in_skip = 1;
+            } else if (tag_buf[0] == '/' &&
+                       ((tag_buf[1] == 's' && tag_buf[2] == 't' && tag_buf[3] == 'y') ||
+                        (tag_buf[1] == 's' && tag_buf[2] == 'c' && tag_buf[3] == 'r'))) {
+                in_skip = 0;
+            }
+            int is_nl = (tag_buf[0] == '/' && (tag_buf[1] == 'h' || tag_buf[1] == 'p' || tag_buf[1] == 'd' || tag_buf[1] == 'l' || tag_buf[1] == 't')) ||
                         (tag_buf[0] == 'b' && tag_buf[1] == 'r');
-            if (is_nl) {
+            if (!in_skip && is_nl) {
                 if (p > 0 && out[p - 1] != '\n') out[p++] = '\n';
             }
             continue;
@@ -113,6 +121,7 @@ static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
             if (tag_len < 11) tag_buf[tag_len++] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
             continue;
         }
+        if (in_skip) continue;
         if (c == '\r') continue;
         if (c == '\n') {
             if (p > 0 && out[p - 1] != '\n') out[p++] = '\n';
@@ -123,10 +132,10 @@ static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
     out[p] = 0;
 }
 
-/* Performs a real TCP 3-way handshake + HTTP/1.0 GET + clean FIN close.
+/* Performs a real TCP 3-way handshake + HTTP/1.0 GET (with Host:) + FIN close.
  * Returns number of raw HTTP bytes received, or negative error code.
  */
-static int tcp_http_get(const uint8_t dst_ip[4], uint16_t port, const char *path) {
+static int tcp_http_get_host(const uint8_t dst_ip[4], uint16_t port, const char *path, const char *host_hdr) {
     g_http_ok = 0;
     g_http_bytes = 0;
     g_http_body[0] = 0;
@@ -169,23 +178,27 @@ static int tcp_http_get(const uint8_t dst_ip[4], uint16_t port, const char *path
     /* 2. Complete 3-way handshake with ACK */
     tcp_send_seg(dst_ip, sport, port, seq, ack, TCP_FLAG_ACK, 0, 0);
 
-    /* 3. Send HTTP/1.0 GET request */
-    char req[160];
+    /* 3. Send HTTP/1.0 GET request with real Host: header */
+    char req[256];
     int rp = 0;
     const char *p1 = "GET ";
     while (*p1) req[rp++] = *p1++;
-    while (*path && rp < 100) req[rp++] = *path++;
-    const char *p2 = " HTTP/1.0\r\nHost: moonos\r\nConnection: close\r\n\r\n";
-    while (*p2 && rp < 158) req[rp++] = *p2++;
+    while (*path && rp < 110) req[rp++] = *path++;
+    const char *p2 = " HTTP/1.0\r\nHost: ";
+    while (*p2 && rp < 140) req[rp++] = *p2++;
+    const char *hh = (host_hdr && host_hdr[0]) ? host_hdr : "moonos";
+    while (*hh && rp < 200) req[rp++] = *hh++;
+    const char *p3 = "\r\nUser-Agent: MOON-OS/23\r\nConnection: close\r\n\r\n";
+    while (*p3 && rp < 254) req[rp++] = *p3++;
     req[rp] = 0;
     tcp_send_seg(dst_ip, sport, port, seq, ack, TCP_FLAG_PSH | TCP_FLAG_ACK, (const uint8_t *)req, (uint16_t)rp);
     seq += (uint32_t)rp;
 
     /* 4. Collect response payload until FIN or idle timeout */
-    static char raw[1024];
+    static char raw[2048];
     int rlen = 0;
     int idle = 0;
-    while (idle < 3000000 && rlen < 1020) {
+    while (idle < 3000000 && rlen < 2040) {
         int n = net_rx_frame(rx, sizeof(rx));
         if (n < 54) { idle++; continue; }
         if (rx[12] != 0x08 || rx[13] != 0x00 || rx[23] != 6) continue;
@@ -200,7 +213,7 @@ static int tcp_http_get(const uint8_t dst_ip[4], uint16_t port, const char *path
         int dlen = (int)ip_tot - (int)ihl - (int)thl;
         if (dlen > 0) {
             uint8_t *data = tcp + thl;
-            for (int i = 0; i < dlen && rlen < 1020; i++) raw[rlen++] = (char)data[i];
+            for (int i = 0; i < dlen && rlen < 2040; i++) raw[rlen++] = (char)data[i];
             ack += (uint32_t)dlen;
             tcp_send_seg(dst_ip, sport, port, seq, ack, TCP_FLAG_ACK, 0, 0);
             idle = 0;
@@ -226,6 +239,10 @@ static int tcp_http_get(const uint8_t dst_ip[4], uint16_t port, const char *path
     g_http_bytes = rlen;
     g_http_ok = 1;
     return rlen;
+}
+
+static int tcp_http_get(const uint8_t dst_ip[4], uint16_t port, const char *path) {
+    return tcp_http_get_host(dst_ip, port, path, "moonos");
 }
 
 #endif
