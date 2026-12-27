@@ -19,6 +19,7 @@
 #include "font8x8.h"
 #include "storage.h"
 #include "utils.h"
+#include "paging.h"
 
 /* ---- Symbols compiled directly from uefi/kernel_core.fg by Qasida 2.4.0 ---- */
 extern long long q_heap_init(long long heap_base, long long heap_size);
@@ -186,6 +187,7 @@ static inline uint64_t rdtsc(void) {
 #include "net.h"
 #include "xhci.h"
 #include "idt.h"
+#include "gdt_ring3.h"
 #include "tcp_http.h"
 #include "nvme.h"
 #include "bt_hci.h"
@@ -360,6 +362,14 @@ static int g_notes_is_disk = 0;
 static int g_notes_sealed = 0;
 static char g_notes_disk_name[24];
 static char g_notes_disk_buf[544];
+static int g_notes_focus = 0;
+static int g_notes_is_edit = 0;
+static char g_notes_edit_buf[512];
+static int g_notes_edit_len = 0;
+static uint64_t g_notes_saved_tick = 0;
+static int g_spot_open = 0;
+static char g_spot_query[32];
+static int g_spot_qlen = 0;
 
 /* ---- Terminal scrollback buffer ---- */
 #define TERM_LINES 34
@@ -2083,6 +2093,74 @@ static void exec_cmd(const char *line) {
             term_push(out, 5);
             return;
         }
+        if (kstrcasecmp(cmd, "KPAGING") == 0) {
+            uint64_t cpte = 0, gpte = 0;
+            int cok = paging_walk((uint64_t)(uintptr_t)&paging_init_kernel_pml4, &cpte);
+            int gp  = paging_walk(g_guard_va, &gpte);
+            char h[24];
+            kstrcpy(out, "FW_CR3=0x", sizeof(out)); kutoa(g_fw_cr3, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, " K_CR3=0x", sizeof(out)); kutoa(g_k_cr3, h, 16); kstrcat(out, h, sizeof(out));
+            term_push(out, 2);
+            kstrcpy(out, "GUARD_VA=0x", sizeof(out)); kutoa(g_guard_va, h, 16); kstrcat(out, h, sizeof(out));
+            kstrcat(out, cok ? " CODE_P=1" : " CODE_P=0", sizeof(out));
+            kstrcat(out, gp ? " GUARD_P=1" : " GUARD_P=0", sizeof(out));
+            kstrcat(out, g_guard_unmapped_ok ? " PASS" : " FAIL", sizeof(out));
+            term_push(out, g_guard_unmapped_ok ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "RING3") == 0) {
+            ring3_run_selftest();
+            uint64_t upte = 0, kpte = 0;
+            paging_walk((uint64_t)(uintptr_t)&g_user_code_page[0], &upte);
+            paging_walk((uint64_t)(uintptr_t)&paging_init_kernel_pml4, &kpte);
+            int u_us = (upte & 4ULL) ? 1 : 0;
+            int k_us = (kpte & 4ULL) ? 1 : 0;
+            kstrcpy(out, g_gdt_ready ? "GDT=OK TSS=OK CPL=" : "GDT=NO TSS=NO CPL=", sizeof(out));
+            kutoa(g_r3_seen_cpl, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " ARG=", sizeof(out)); kutoa(g_r3_seen_arg, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " SYS=", sizeof(out)); kutoa(g_r3_syscalls, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, g_ring3_pass ? 2 : 3);
+            kstrcpy(out, "USER_US=", sizeof(out)); kstrcat(out, u_us ? "1" : "0", sizeof(out));
+            kstrcat(out, " KERNEL_US=", sizeof(out)); kstrcat(out, k_us ? "1" : "0", sizeof(out));
+            kstrcat(out, (g_ring3_pass && u_us == 1 && k_us == 0) ? " ISOLATION=PASS" : " ISOLATION=CHECK", sizeof(out));
+            term_push(out, (g_ring3_pass && u_us == 1 && k_us == 0) ? 2 : 3);
+            return;
+        }
+        if (kstrcasecmp(cmd, "SPOT") == 0) {
+            g_spot_open = 1;
+            kstrcpy(g_spot_query, arg1, sizeof(g_spot_query));
+            g_spot_qlen = (int)kstrlen(g_spot_query);
+            g_dirty = 1;
+            term_push("SPOTLIGHT OPEN (click match or press ESC)", 5);
+            return;
+        }
+        if (kstrcasecmp(cmd, "NOTESAVE") == 0) {
+            if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
+            int rc = fat32_write_file("NOTE.TXT", g_notes_edit_buf, (uint32_t)g_notes_edit_len);
+            if (rc == 0) {
+                g_notes_saved_tick = g_pit_ticks;
+                g_disk_count = fat32_list_root(g_disk_entries, 16);
+                audit_append("FS:NOTE_SAVED");
+                term_push("NOTE.TXT SAVED (NVME FAT32)", 2);
+            } else {
+                term_push("ERR: NOTE.TXT save failed", 3);
+            }
+            return;
+        }
+        if (kstrcasecmp(cmd, "NOTELOAD") == 0) {
+            if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
+            int n = fat32_read_file("NOTE.TXT", g_notes_edit_buf, sizeof(g_notes_edit_buf));
+            if (n >= 0) {
+                g_notes_edit_len = n;
+                g_notes_edit_buf[n] = 0;
+                g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_sealed = 0;
+                wm_open(WIN_NOTES);
+                term_push("NOTE.TXT LOADED FROM FAT32", 2);
+            } else {
+                term_push("ERR: NOTE.TXT not found", 3);
+            }
+            return;
+        }
         /* Reconstruct full argument string (arg1 + optional rest) */
         char full[64];
         kstrcpy(full, arg1, sizeof(full));
@@ -2289,6 +2367,11 @@ static void draw_menubar(void) {
     num[5] = 0;
     kstrcat(right, num, sizeof(right));
     int rw = (int)kstrlen(right) * 8;
+    int spx = W - rw - 16 - 82;
+    int sphov = q_hit_rect(g_mx, g_my, spx, 4, 70, 20);
+    bb_round_rect(spx, 4, 70, 20, 6, (g_spot_open || sphov) ? 0x2563EB : 0x232B42, 230);
+    bb_round_border(spx, 4, 70, 20, 6, (g_spot_open || sphov) ? 0x93C5FD : 0x58A6FF, 160);
+    bb_text(spx + 11, 10, "Search", 0xFFFFFF, 1, 0);
     bb_text(W - rw - 16, 10, right, 0xE6EDF3, 1, 0);
 }
 
@@ -2402,34 +2485,58 @@ static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
 
 static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
     bb_rect(x, y, bw, bh, 0x1C1E26);
-    if (!g_notes_is_disk && (g_notes_inode < 0 || g_inodes[g_notes_inode].type != FS_TYPE_FILE)) {
+    if (!g_notes_is_disk && !g_notes_is_edit && (g_notes_inode < 0 || g_inodes[g_notes_inode].type != FS_TYPE_FILE)) {
         bb_text(x + 14, y + 16, "No note open. Click a file in Finder", 0x8B949E, 1, (bw - 24) / 8);
-        bb_text(x + 14, y + 32, "or NVMe Disk to inspect FAT32 files.", 0x8B949E, 1, (bw - 24) / 8);
-        return;
-    }
-    bb_rect(x, y, bw, 24, g_notes_sealed ? 0x3F1215 : (g_notes_is_disk ? 0x332615 : 0x252834));
-    const char *title = g_notes_is_disk ? g_notes_disk_name : g_inodes[g_notes_inode].name;
-    bb_text(x + 12, y + 8, title, g_notes_sealed ? 0xFF7B72 : (g_notes_is_disk ? 0xFCD34D : 0xFFD866), 1, (bw - 120) / 8);
-    const char *badge = g_notes_sealed ? "VAULT SEALED" : (g_notes_is_disk ? "NVMe FAT32" : "RAMFS");
-    int bdw = (int)kstrlen(badge) * 8 + 10;
-    bb_round_rect(x + bw - bdw - 8, y + 4, bdw, 16, 4, g_notes_sealed ? 0xB91C1C : (g_notes_is_disk ? 0xB45309 : 0x1D4ED8), 235);
-    bb_text(x + bw - bdw - 3, y + 8, badge, 0xFFFFFF, 1, 0);
-    const char *s = g_notes_is_disk ? g_notes_disk_buf : g_inodes[g_notes_inode].data;
-    int max_cols = (bw - 24) / 8;
-    char ln[80];
-    int p = 0, ry = y + 34;
-    for (int i = 0; s[i] && ry + 12 < y + bh - 6; i++) {
-        if (s[i] == '\n' || p >= max_cols || p >= 78) {
+        bb_text(x + 14, y + 32, "or click [Edit] below to write NOTE.TXT", 0x8B949E, 1, (bw - 24) / 8);
+    } else {
+        int saved_flash = (g_notes_saved_tick > 0 && g_pit_ticks - g_notes_saved_tick < 120ULL);
+        bb_rect(x, y, bw, 24, g_notes_sealed ? 0x3F1215 : (g_notes_is_edit ? 0x26293B : (g_notes_is_disk ? 0x332615 : 0x252834)));
+        const char *title = g_notes_is_edit ? "NOTE.TXT" : (g_notes_is_disk ? g_notes_disk_name : g_inodes[g_notes_inode].name);
+        bb_text(x + 12, y + 8, title, g_notes_sealed ? 0xFF7B72 : (g_notes_is_edit ? 0x93C5FD : (g_notes_is_disk ? 0xFCD34D : 0xFFD866)), 1, (bw - 120) / 8);
+        const char *badge = g_notes_sealed ? "VAULT SEALED" : (saved_flash ? "SAVED DISK" : (g_notes_is_edit ? (g_notes_focus ? "EDITING" : "DRAFT") : (g_notes_is_disk ? "NVMe FAT32" : "RAMFS")));
+        int bdw = (int)kstrlen(badge) * 8 + 10;
+        uint32_t bdc = g_notes_sealed ? 0xB91C1C : (saved_flash ? 0x15803D : (g_notes_is_edit ? (g_notes_focus ? 0xD97706 : 0x2563EB) : (g_notes_is_disk ? 0xB45309 : 0x1D4ED8)));
+        bb_round_rect(x + bw - bdw - 8, y + 4, bdw, 16, 4, bdc, 235);
+        bb_text(x + bw - bdw - 3, y + 8, badge, 0xFFFFFF, 1, 0);
+
+        const char *s = g_notes_is_edit ? g_notes_edit_buf : (g_notes_is_disk ? g_notes_disk_buf : g_inodes[g_notes_inode].data);
+        int max_cols = (bw - 24) / 8;
+        int bar_lim = g_notes_sealed ? 6 : 28;
+        char ln[80];
+        int p = 0, ry = y + 32;
+        for (int i = 0; s[i] && ry + 12 < y + bh - bar_lim; i++) {
+            if (s[i] == '\n' || p >= max_cols || p >= 78) {
+                ln[p] = 0;
+                bb_text(x + 12, ry, ln, 0xE6EDF3, 1, max_cols);
+                ry += 14; p = 0;
+                if (s[i] == '\n') continue;
+            }
+            ln[p++] = s[i];
+        }
+        if (p > 0 && ry + 12 < y + bh - bar_lim) {
             ln[p] = 0;
             bb_text(x + 12, ry, ln, 0xE6EDF3, 1, max_cols);
-            ry += 14; p = 0;
-            if (s[i] == '\n') continue;
         }
-        ln[p++] = s[i];
+        if (g_notes_is_edit && g_notes_focus && ((g_pit_ticks / 40ULL) % 2ULL == 0ULL)) {
+            int cx = x + 12 + p * 8;
+            if (cx + 2 < x + bw - 8 && ry + 10 < y + bh - bar_lim) bb_rect(cx, ry - 1, 2, 11, 0xFCD34D);
+        }
     }
-    if (p > 0 && ry + 12 < y + bh - 6) {
-        ln[p] = 0;
-        bb_text(x + 12, ry, ln, 0xE6EDF3, 1, max_cols);
+
+    if (!g_notes_sealed) {
+        int bar_h = 24, ay = y + bh - bar_h;
+        bb_rect(x, ay, bw, bar_h, 0x151822);
+        bb_rect_alpha(x, ay, bw, 1, 0xF59E0B, 100);
+        int btw = (bw - 28) / 3;
+        const char *lbl[3] = { g_notes_focus ? "Done" : "Edit", "Save", "Clear" };
+        const uint32_t col[3] = { g_notes_focus ? 0xD97706 : 0x334155, 0x15803D, 0x7F1D1D };
+        for (int i = 0; i < 3; i++) {
+            int bx0 = x + 8 + i * (btw + 6);
+            int hov = q_hit_rect(g_mx, g_my, bx0, ay + 3, btw, 18);
+            bb_round_rect(bx0, ay + 3, btw, 18, 4, col[i], hov ? 255 : 210);
+            int lw = (int)kstrlen(lbl[i]) * 8;
+            bb_text(bx0 + (btw - lw) / 2, ay + 8, lbl[i], 0xFFFFFF, 1, 0);
+        }
     }
 }
 
@@ -2511,6 +2618,7 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 14, ry, buf, 0xBC8CFF, 1, (bw - 24) / 8); ry += 15;
     uint64_t up_s = g_pit_ticks / 100ULL;
     kstrcpy(buf, "NVMe:", sizeof(buf)); kstrcat(buf, g_nvme_id_ok ? "OK" : "NO", sizeof(buf));
+    kstrcat(buf, g_ring3_pass ? " | R3:OK" : " | R3:--", sizeof(buf));
     kstrcat(buf, " | UP:", sizeof(buf)); kutoa(up_s, num, 10); kstrcat(buf, num, sizeof(buf)); kstrcat(buf, "s", sizeof(buf));
     kstrcat(buf, " | IRQ:", sizeof(buf)); kutoa(g_pit_ticks, num, 10); kstrcat(buf, num, sizeof(buf));
     bb_text(x + 14, ry, buf, 0x9ED0FF, 1, (bw - 24) / 8);
@@ -2870,6 +2978,128 @@ static void draw_sky_animations(int W, int H) {
     }
 }
 
+static int spot_ci_contains(const char *hay, const char *ndl) {
+    if (!ndl || !ndl[0]) return 1;
+    for (int i = 0; hay[i]; i++) {
+        int j = 0;
+        while (ndl[j] && hay[i + j]) {
+            char a = hay[i + j], b = ndl[j];
+            if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+            if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+            if (a != b) break;
+            j++;
+        }
+        if (!ndl[j]) return 1;
+    }
+    return 0;
+}
+
+typedef struct {
+    const char *label;
+    const char *cmd;
+    int kind; /* 0=win, 1=sys, 2=math */
+    int win_id;
+} SpotItem;
+
+static int spot_collect(const char *q, SpotItem *out, int max_out) {
+    static const SpotItem BUILTINS[] = {
+        { "Finder (RAMFS / NVMe Disk)",  "",                0, WIN_FINDER },
+        { "Terminal (Shell)",            "",                0, WIN_TERMINAL },
+        { "Notes (Editor / FAT32)",      "",                0, WIN_NOTES },
+        { "Vault & System Monitor",      "",                0, WIN_SYSTEM },
+        { "BitChat (E2EE Mesh)",         "",                0, WIN_BITCHAT },
+        { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
+        { "App Store (254 Qasida Apps)", "",                0, WIN_APPS },
+        { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
+        { "RING3    (CPL=3 Syscall)",    "RING3",           1, -1 },
+        { "MMUINFO  (CR0/CR3/CR4/EFER)", "MMUINFO",         1, -1 },
+        { "BTINFO   (USB BT HCI)",       "BTINFO",          1, -1 },
+        { "IDINFO   (Ed25519 Identity)", "IDINFO",          1, -1 },
+        { "GENVERIFY (Verified Boot)",   "GENVERIFY",       1, -1 },
+        { "AUDIT    (SHA-256 Chain)",    "AUDIT",           1, -1 },
+        { "CAPS     (Capability Test)",  "CAPS",            1, -1 },
+        { "FIZZBUZZ 15",                 "FIZZBUZZ 15",     1, -1 },
+        { "SHA256SUM abc",               "SHA256SUM abc",   1, -1 },
+        { "ROMAN 2026",                  "ROMAN 2026",      1, -1 },
+        { "BINARY 42",                   "BINARY 42",       1, -1 },
+        { "MORSE sos",                   "MORSE sos",       1, -1 },
+        { "ROT13 hello",                 "ROT13 hello",     1, -1 },
+        { "BASE64 moon",                 "BASE64 moon",     1, -1 },
+    };
+    int n = 0;
+    int nb = (int)(sizeof(BUILTINS) / sizeof(BUILTINS[0]));
+    for (int i = 0; i < nb && n < max_out; i++) {
+        if (spot_ci_contains(BUILTINS[i].label, q) || spot_ci_contains(BUILTINS[i].cmd, q)) {
+            out[n++] = BUILTINS[i];
+        }
+    }
+    const char *const *lists[4] = { g_extra_app_names, g_pack2_app_names, g_pack3_app_names, g_pack4_app_names };
+    const int lens[4] = { 40, 60, 100, 30 };
+    for (int l = 0; l < 4 && n < max_out; l++) {
+        for (int i = 0; i < lens[l] && n < max_out; i++) {
+            if (spot_ci_contains(lists[l][i], q)) {
+                out[n].label = lists[l][i];
+                out[n].cmd = lists[l][i];
+                out[n].kind = 2;
+                out[n].win_id = -1;
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+static void draw_spotlight(void) {
+    int W = (int)g_boot.fb_width;
+    int sw = 460, sh = 278;
+    int sx = (W - sw) / 2, sy = 76;
+
+    /* Soft dim backdrop shadow + frosted dark card */
+    bb_round_rect(sx + 8, sy + 10, sw, sh, 14, 0x000000, 140);
+    bb_round_rect(sx, sy, sw, sh, 14, 0x161D2E, 245);
+    bb_round_border(sx, sy, sw, sh, 14, 0x60A5FA, 210);
+
+    /* Search input bar */
+    bb_round_rect(sx + 14, sy + 14, sw - 28, 30, 8, 0x0C111E, 255);
+    bb_round_border(sx + 14, sy + 14, sw - 28, 30, 8, 0x3B82F6, 180);
+    bb_text(sx + 24, sy + 25, ">", 0x60A5FA, 1, 0);
+    const char *qdisp = g_spot_query[0] ? g_spot_query : "Search 254+ apps, utils, KPAGING...";
+    bb_text(sx + 40, sy + 25, qdisp, g_spot_query[0] ? 0xFFFFFF : 0x6B7A99, 1, 48);
+    if ((g_pit_ticks / 40ULL) % 2ULL == 0ULL && g_spot_qlen < 28) {
+        int cx = sx + 40 + g_spot_qlen * 8;
+        if (g_spot_query[0]) bb_rect(cx, sy + 23, 2, 11, 0x93C5FD);
+    }
+
+    /* Quick filter chips: [ALL] [PRIME] [MMU] [INFO] */
+    const char *chips[4] = { "ALL", "PRIME", "MMU", "INFO" };
+    int cw = (sw - 46) / 4;
+    for (int ci = 0; ci < 4; ci++) {
+        int cx = sx + 14 + ci * (cw + 6);
+        int hov = q_hit_rect(g_mx, g_my, cx, sy + 50, cw, 18);
+        bb_round_rect(cx, sy + 50, cw, 18, 5, hov ? 0x2563EB : 0x242E47, 255);
+        int lw = (int)kstrlen(chips[ci]) * 8;
+        bb_text(cx + (cw - lw) / 2, sy + 55, chips[ci], 0xDBEAFE, 1, 0);
+    }
+
+    /* Live filtered results (max 7 rows) */
+    SpotItem items[7];
+    int count = spot_collect(g_spot_query, items, 7);
+    int ry = sy + 76;
+    for (int i = 0; i < count; i++) {
+        int hov = q_hit_rect(g_mx, g_my, sx + 12, ry, sw - 24, 24);
+        bb_round_rect(sx + 12, ry, sw - 24, 24, 6, hov ? 0x2563EB : 0x1E263B, hov ? 235 : 190);
+        uint32_t dot = (items[i].kind == 0) ? 0x60A5FA : (items[i].kind == 1 ? 0xFBBF24 : 0x34D399);
+        const char *tag = (items[i].kind == 0) ? "APP" : (items[i].kind == 1 ? "SYS" : "QFG");
+        bb_round_rect(sx + 18, ry + 5, 32, 14, 4, dot, 230);
+        bb_text(sx + 22, ry + 8, tag, 0x0B0F1A, 1, 0);
+        bb_text(sx + 58, ry + 8, items[i].label, hov ? 0xFFFFFF : 0xE6EDF3, 1, 46);
+        ry += 27;
+    }
+    if (count == 0) {
+        bb_text(sx + 22, sy + 96, "No matching apps or utilities.", 0x8B949E, 1, 0);
+    }
+}
+
 static void render_desktop(void) {
     serial_pump_rx();
     int W = (int)g_boot.fb_width;
@@ -2889,6 +3119,7 @@ static void render_desktop(void) {
         serial_pump_rx();
     }
     draw_dock();
+    if (g_spot_open) draw_spotlight();
     draw_cursor(g_mx, g_my);
 
     /* Present double buffer to real UEFI GOP linear framebuffer */
@@ -2946,6 +3177,66 @@ static char scancode_to_ascii(uint8_t sc, int shift) {
 }
 
 static void handle_char(char c) {
+    if (c == 27) { /* ESC dismisses Spotlight or exits Notes edit mode */
+        if (g_spot_open) { g_spot_open = 0; g_dirty = 1; return; }
+        if (g_notes_focus) { g_notes_focus = 0; g_dirty = 1; return; }
+        return;
+    }
+    if (g_spot_open) {
+        if (c == '\r' || c == '\n') {
+            if (c == '\n' && g_last_cr) { g_last_cr = 0; return; }
+            g_last_cr = (c == '\r') ? 1 : 0;
+            SpotItem items[1];
+            if (spot_collect(g_spot_query, items, 1) > 0) {
+                g_spot_open = 0;
+                if (items[0].kind == 0 && items[0].win_id >= 0) wm_open(items[0].win_id);
+                else if (items[0].kind == 1) exec_cmd(items[0].cmd);
+                else {
+                    char run[48];
+                    kstrcpy(run, items[0].cmd, sizeof(run));
+                    kstrcat(run, " 8", sizeof(run));
+                    exec_cmd(run);
+                }
+            } else {
+                g_spot_open = 0;
+            }
+        } else if (c == '\b' || c == 127) {
+            g_last_cr = 0;
+            if (g_spot_qlen > 0) g_spot_query[--g_spot_qlen] = 0;
+        } else if (c >= 32 && c < 127 && g_spot_qlen < (int)sizeof(g_spot_query) - 2) {
+            g_last_cr = 0;
+            g_spot_query[g_spot_qlen++] = c;
+            g_spot_query[g_spot_qlen] = 0;
+        }
+        g_dirty = 1;
+        return;
+    }
+    if (g_notes_focus && g_notes_is_edit && !g_notes_sealed && !g_spot_open) {
+        if (c == '\r') {
+            g_last_cr = 1;
+            if (g_notes_edit_len < (int)sizeof(g_notes_edit_buf) - 2) {
+                g_notes_edit_buf[g_notes_edit_len++] = '\n';
+                g_notes_edit_buf[g_notes_edit_len] = 0;
+            }
+        } else if (c == '\n') {
+            if (g_last_cr) { g_last_cr = 0; return; }
+            if (g_notes_edit_len < (int)sizeof(g_notes_edit_buf) - 2) {
+                g_notes_edit_buf[g_notes_edit_len++] = '\n';
+                g_notes_edit_buf[g_notes_edit_len] = 0;
+            }
+        } else if (c == '\b' || c == 127) {
+            g_last_cr = 0;
+            if (g_notes_edit_len > 0) g_notes_edit_buf[--g_notes_edit_len] = 0;
+        } else if (c >= 32 && c < 127) {
+            g_last_cr = 0;
+            if (g_notes_edit_len < (int)sizeof(g_notes_edit_buf) - 2) {
+                g_notes_edit_buf[g_notes_edit_len++] = c;
+                g_notes_edit_buf[g_notes_edit_len] = 0;
+            }
+        }
+        g_dirty = 1;
+        return;
+    }
     if (c == '\r') {
         g_last_cr = 1;
         g_input_buf[g_input_len] = 0;
@@ -2978,8 +3269,63 @@ static void handle_char(char c) {
 }
 
 static void handle_mouse_click(int x, int y) {
-    /* 1. Check Dock icons */
     int W = (int)g_boot.fb_width, H = (int)g_boot.fb_height;
+    /* 0a. Menubar Spotlight [Search] pill */
+    if (y < 28) {
+        char right[96], num[24];
+        kstrcpy(right, g_boot.cpu_vendor, sizeof(right));
+        kstrcat(right, "  |  ", sizeof(right));
+        kutoa(g_boot.total_ram_mb, num, 10); kstrcat(right, num, sizeof(right));
+        kstrcat(right, " MB  |  00:00", sizeof(right));
+        int spx = W - (int)kstrlen(right) * 8 - 16 - 82;
+        if (q_hit_rect(x, y, spx, 4, 70, 20)) {
+            g_spot_open = !g_spot_open;
+            g_dirty = 1;
+            return;
+        }
+    }
+    /* 0b. Spotlight overlay clicks (chips, result rows, or click-outside close) */
+    if (g_spot_open) {
+        int sw = 460, sh = 278;
+        int sx = (W - sw) / 2, sy = 76;
+        if (!q_hit_rect(x, y, sx, sy, sw, sh)) {
+            g_spot_open = 0; g_dirty = 1; return;
+        }
+        const char *chip_q[4] = { "", "PRIME", "MMU", "INFO" };
+        int cw = (sw - 46) / 4;
+        for (int ci = 0; ci < 4; ci++) {
+            int cx = sx + 14 + ci * (cw + 6);
+            if (q_hit_rect(x, y, cx, sy + 50, cw, 18)) {
+                kstrcpy(g_spot_query, chip_q[ci], sizeof(g_spot_query));
+                g_spot_qlen = (int)kstrlen(g_spot_query);
+                g_dirty = 1;
+                return;
+            }
+        }
+        SpotItem items[7];
+        int count = spot_collect(g_spot_query, items, 7);
+        int ry = sy + 76;
+        for (int i = 0; i < count; i++) {
+            if (q_hit_rect(x, y, sx + 12, ry, sw - 24, 24)) {
+                g_spot_open = 0;
+                if (items[i].kind == 0 && items[i].win_id >= 0) {
+                    wm_open(items[i].win_id);
+                } else if (items[i].kind == 1) {
+                    exec_cmd(items[i].cmd);
+                } else {
+                    char run[48];
+                    kstrcpy(run, items[i].cmd, sizeof(run));
+                    kstrcat(run, " 8", sizeof(run));
+                    exec_cmd(run);
+                }
+                g_dirty = 1;
+                return;
+            }
+            ry += 27;
+        }
+        return;
+    }
+    /* 1. Check Dock icons */
     int icon_sz = 46, gap = 16, pad = 12;
     int dock_w = NUM_WINDOWS * icon_sz + (NUM_WINDOWS - 1) * gap + pad * 2;
     int dock_h = icon_sz + pad * 2 + 8;
@@ -3068,6 +3414,37 @@ static void handle_mouse_click(int x, int y) {
                 }
             }
         }
+        /* Interactive Notes bottom bar: [Edit/Done] [Save] [Clear] */
+        if (id == WIN_NOTES && !g_notes_sealed) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int bar_h = 24, ay = by + bh - bar_h;
+            if (y >= ay && y < ay + bar_h) {
+                int btw = (bw - 28) / 3;
+                for (int bi = 0; bi < 3; bi++) {
+                    int bx0 = bx + 8 + bi * (btw + 6);
+                    if (q_hit_rect(x, y, bx0, ay + 3, btw, 18)) {
+                        if (bi == 0) {
+                            if (!g_notes_is_edit) {
+                                g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_focus = 1;
+                            } else {
+                                g_notes_focus = !g_notes_focus;
+                            }
+                        } else if (bi == 1) {
+                            exec_cmd("NOTESAVE");
+                            g_notes_focus = 0;
+                        } else {
+                            g_notes_edit_buf[0] = 0;
+                            g_notes_edit_len = 0;
+                            g_notes_is_edit = 1; g_notes_is_disk = 0; g_notes_focus = 1;
+                        }
+                        g_dirty = 1;
+                        return;
+                    }
+                }
+            } else if (y >= by + 24 && y < ay && g_notes_is_edit) {
+                g_notes_focus = 1; g_dirty = 1; return;
+            }
+        }
         /* Interactive Browser quick-link bookmark pills: [Home] [Crypto] [MMU] */
         if (id == WIN_BROWSER) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
@@ -3133,6 +3510,7 @@ static void handle_mouse_click(int x, int y) {
                                 sizeof(g_notes_disk_buf));
                             g_notes_sealed = 1;
                             g_notes_is_disk = 1;
+                            g_notes_is_edit = 0; g_notes_focus = 0;
                             wm_open(WIN_NOTES);
                             term_push("SEC: denied ID_KEY.BIN preview (keys:/ sealed)", 3);
                             g_dirty = 1;
@@ -3159,6 +3537,7 @@ static void handle_mouse_click(int x, int y) {
                             }
                         }
                         g_notes_is_disk = 1;
+                        g_notes_is_edit = 0; g_notes_focus = 0;
                         wm_open(WIN_NOTES);
                         g_dirty = 1;
                     }
@@ -3170,7 +3549,7 @@ static void handle_mouse_click(int x, int y) {
                     if (cur == target) {
                         g_finder_sel = cur;
                         if (g_inodes[i].type == FS_TYPE_DIR) g_cwd = i;
-                        else { g_notes_sealed = 0; g_notes_is_disk = 0; g_notes_inode = i; wm_open(WIN_NOTES); }
+                        else { g_notes_sealed = 0; g_notes_is_disk = 0; g_notes_is_edit = 0; g_notes_focus = 0; g_notes_inode = i; wm_open(WIN_NOTES); }
                         g_dirty = 1;
                         break;
                     }
@@ -3239,9 +3618,16 @@ static void poll_input(void) {
 
 /* ---- Kernel Main (called after ExitBootServices) ---- */
 static void moonos_kernel_main(void) {
+    /* Step 8 / Security: Switch CR3 live onto kernel-owned 4-level PML4 + unmapped 4 KiB guard page */
+    char num[24];
+    int prc = paging_init_kernel_pml4();
+    serial_puts(prc == 0 ? "KERNEL_PML4=OK\n" : "KERNEL_PML4=FAIL\n");
+    serial_puts(g_guard_unmapped_ok ? "GUARD_PAGE=UNMAPPED\n" : "GUARD_PAGE=FAIL\n");
+    serial_puts("FW_CR3=0x"); kutoa(g_fw_cr3, num, 16); serial_puts(num);
+    serial_puts(" K_CR3=0x"); kutoa(g_k_cr3, num, 16); serial_puts(num); serial_puts("\n");
+
     /* Step 2: Initialize Qasida first-fit free-list heap from UEFI GetMemoryMap() arena */
     long long usable = q_heap_init((long long)g_heap_base, (long long)g_boot.heap_size);
-    char num[24];
     serial_puts("QASIDA_HEAP_USABLE_MB=");
     kutoa((uint64_t)usable / (1024 * 1024), num, 10);
     serial_puts(num); serial_puts("\n");
@@ -3338,12 +3724,27 @@ static void moonos_kernel_main(void) {
             bitchat_load_fat32();
             serial_puts("BITCHAT_AUTOLOAD=OK\n");
         }
+        int nn = fat32_read_file("NOTE.TXT", g_notes_edit_buf, sizeof(g_notes_edit_buf));
+        if (nn > 0) {
+            g_notes_edit_len = nn;
+            g_notes_edit_buf[nn] = 0;
+            g_notes_is_edit = 1;
+            serial_puts("NOTES_AUTOLOAD=OK\n");
+        }
         g_disk_count = fat32_list_root(g_disk_entries, 16);
         serial_puts("NVME_DISK_FILES="); kutoa((uint64_t)g_disk_count, num, 10); serial_puts(num); serial_puts("\n");
     }
-    /* Hardware interrupts: 64-bit IDT + 8259 PIC remap + 100 Hz PIT timer IRQ0 */
+    /* Hardware protection: kernel GDT + TSS64 -> 64-bit IDT (CS=0x08) -> Ring-3 (CPL=3) test */
+    gdt_tss_init();
+    serial_puts(g_gdt_ready ? "GDT_TSS=OK\n" : "GDT_TSS=FAIL\n");
     idt_init_and_enable_pit();
     serial_puts(g_idt_ready ? "IDT_PIT_100HZ=OK\n" : "IDT_PIT_100HZ=FAIL\n");
+    ring3_install_syscall_gate();
+    ring3_run_selftest();
+    serial_puts(g_ring3_pass ? "RING3_TEST=PASS CPL=" : "RING3_TEST=FAIL CPL=");
+    kutoa(g_r3_seen_cpl, num, 10); serial_puts(num);
+    serial_puts(" ARG="); kutoa(g_r3_seen_arg, num, 10); serial_puts(num);
+    serial_puts(" SYSCALLS="); kutoa(g_r3_syscalls, num, 10); serial_puts(num); serial_puts("\n");
     serial_puts("XHCI_DEVS="); kutoa((uint64_t)g_xhci_dev_count, num, 10); serial_puts(num);
     serial_puts(g_xhci_kbd_ready ? " KBD=READY" : " KBD=NONE");
     serial_puts(g_xhci_mouse_ready ? " MOUSE=READY\n" : " MOUSE=NONE\n");
