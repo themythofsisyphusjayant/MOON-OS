@@ -187,6 +187,7 @@ static inline uint64_t rdtsc(void) {
 }
 
 #include "net.h"
+#include "dns.h"
 #include "xhci.h"
 #include "sched.h"
 #include "idt.h"
@@ -1223,8 +1224,8 @@ static void exec_cmd(const char *line) {
         term_push("MEM:  MEM ALLOC <n> FREE <id>  CPU  APPS", 4);
         term_push("WM:   FOCUS MIN CLOSE ZOOM MOVE RESIZE <win>", 4);
     } else if (kstrcasecmp(cmd, "APPS") == 0) {
-        term_push("254 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
-        term_push("Core(24)+Extra(40)+Pack2(60)+Pack3(100)+P4(30)", 2);
+        term_push("263 Qasida Math Apps + 22 Unix/Crypto Utils:", 5);
+        term_push("Core(24)+Extra(40)+Pack2(60)+Pack3(100)+P4(39)", 2);
         term_push("Utils: ROT13 ATBASH REV BINARY ROMAN BASE64", 2);
         term_push("  MORSE FIZZBUZZ SHA256SUM WC BASENAME DIRNAME", 2);
         term_push("Sys:   MMUINFO UNAME WHOAMI HOSTNAME EXPR SEQ", 2);
@@ -1760,6 +1761,54 @@ static void exec_cmd(const char *line) {
         } else {
             kstrcpy(out, "PING FAIL rc=", sizeof(out)); kitoa(r, num); kstrcat(out, num, sizeof(out));
             term_push(out, 3);
+        }
+    } else if (kstrcasecmp(cmd, "DNS") == 0) {
+        if (!arg1[0] || kstrcasecmp(arg1, "TEST") == 0) {
+            int rc = dns_selftest();
+            kstrcpy(out, "DNS_SERVER=", sizeof(out));
+            kutoa(g_dns_server[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(g_dns_server[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(g_dns_server[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(g_dns_server[3], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, ":53 DNS_FRAME=", sizeof(out));
+            kstrcat(out, (rc == 0) ? "PASS" : "FAIL", sizeof(out));
+            kstrcat(out, " Q=", sizeof(out)); kutoa(g_dns_queries, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " R=", sizeof(out)); kutoa(g_dns_replies, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, (rc == 0) ? 2 : 3);
+            for (int ci = 0; ci < DNS_CACHE_MAX; ci++) {
+                if (!g_dns_cache[ci].valid) continue;
+                kstrcpy(out, "  CACHE ", sizeof(out)); kstrcat(out, g_dns_cache[ci].host, sizeof(out));
+                kstrcat(out, " -> ", sizeof(out));
+                kutoa(g_dns_cache[ci].ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(g_dns_cache[ci].ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(g_dns_cache[ci].ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(g_dns_cache[ci].ip[3], num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, " TTL=", sizeof(out)); kutoa(g_dns_cache[ci].ttl, num, 10); kstrcat(out, num, sizeof(out));
+                term_push(out, 5);
+            }
+        } else {
+            uint8_t ip[4] = {0,0,0,0};
+            uint32_t ttl = 0;
+            int cached = 0;
+            int r = dns_resolve(arg1, ip, &ttl, &cached);
+            if (r == 0) {
+                if (!cached) audit_append("NET:DNS_OK");
+                kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, arg1, sizeof(out));
+                kstrcat(out, " -> ", sizeof(out));
+                kutoa(ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+                kutoa(ip[3], num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, " TTL=", sizeof(out)); kutoa(ttl, num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, cached ? " (CACHE)" : " (UDP)", sizeof(out));
+                term_push(out, 2);
+            } else {
+                kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, arg1, sizeof(out));
+                kstrcat(out, (r == -4) ? " -> TIMEOUT/NO_REPLY" : " -> FAIL rc=", sizeof(out));
+                if (r != -4) { kitoa(r, num); kstrcat(out, num, sizeof(out)); }
+                kstrcat(out, " TX=", sizeof(out)); kutoa(g_dns_queries, num, 10); kstrcat(out, num, sizeof(out));
+                term_push(out, 3);
+            }
         }
     } else if (kstrcasecmp(cmd, "NOISE") == 0) {
         static uint8_t nk[32] __attribute__((aligned(16)));
@@ -3185,6 +3234,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "BitChat (E2EE Mesh)",         "",                0, WIN_BITCHAT },
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
         { "App Store (263 Qasida Apps)", "",                0, WIN_APPS },
+        { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
         { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
         { "CR3ISO   (Per-Proc CR3)",     "CR3ISO",          1, -1 },
         { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
@@ -3634,7 +3684,7 @@ static void handle_mouse_click(int x, int y) {
                     if (bi == 0) {
                         kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
                         kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "MOON-OS v14 Web Compartment\n- 254 Qasida math apps + 22 Unix/crypto utils\n- Finder NVMe FAT32 browser + Vault key seal\n- BitChat E2EE mesh + persistent CHATLOG.TXT\n- Run: GET 10.0.2.2 <port> / for live HTTP!", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "MOON-OS v21 Web Compartment\n- 263 Qasida apps + 22 Unix/crypto utils\n- 100Hz RR sched + Activity Monitor + ELF64\n- RFC 1035 UDP DNS (10.0.2.3:53) + e1000e\n- Run: DNS <host> | GET 10.0.2.2 <port> /", sizeof(g_http_body));
                     } else if (bi == 1) {
                         kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
                         kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));
