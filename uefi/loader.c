@@ -1219,7 +1219,7 @@ static void exec_cmd(const char *line) {
 
     if (kstrcasecmp(cmd, "HELP") == 0) {
         term_push("FS:   LS CD PWD MKDIR WRITE CAT RM OPEN", 4);
-        term_push("DISK: PCI DISKINFO DISKLS SAVE <f> LOAD <f>", 4);
+        term_push("DISK: PCI DISKINFO DISKLS SAVE LOAD DISKRM", 4);
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("MEM:  MEM ALLOC <n> FREE <id>  CPU  APPS", 4);
         term_push("WM:   FOCUS MIN CLOSE ZOOM MOVE RESIZE <win>", 4);
@@ -1552,6 +1552,55 @@ static void exec_cmd(const char *line) {
                 term_push(out, 2);
             }
         }
+    } else if (kstrcasecmp(cmd, "DISKRM") == 0) {
+        if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
+        if (!arg1[0]) { term_push("Usage: DISKRM <file>", 3); return; }
+        if (kstrcasecmp(arg1, "ID_KEY.BIN") == 0) {
+            audit_append("SEC:KEY_DELETE_DENIED");
+            term_push("VAULT SEALED: cannot delete ID_KEY.BIN", 3);
+            return;
+        }
+        int r = fat32_delete_file(arg1);
+        if (r == 0) {
+            audit_append("DISK:RM_OK");
+            g_disk_count = fat32_list_root(g_disk_entries, 16);
+            if (g_finder_sel >= g_disk_count && g_disk_count > 0) g_finder_sel = g_disk_count - 1;
+            kstrcpy(out, "DISKRM OK: ", sizeof(out)); kstrcat(out, arg1, sizeof(out));
+            term_push(out, 2);
+            g_dirty = 1;
+        } else {
+            kstrcpy(out, "ERR: diskrm rc=", sizeof(out)); kitoa(r, num); kstrcat(out, num, sizeof(out));
+            term_push(out, 3);
+        }
+    } else if (kstrcasecmp(cmd, "DISKTEST") == 0) {
+        if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
+        static char wbuf[1504];
+        static char rbuf[1600];
+        const uint32_t tlen = 1500;
+        for (uint32_t i = 0; i < tlen; i++) {
+            wbuf[i] = (char)((i % 64 == 63) ? '\n' : ('A' + ((i * 7 + (i / 64)) % 26)));
+        }
+        wbuf[tlen] = 0;
+        int wr = fat32_write_file("BIGTEST.TXT", wbuf, tlen);
+        if (wr != 0) {
+            kstrcpy(out, "DISK_MULTI=FAIL wr=", sizeof(out)); kitoa(wr, num); kstrcat(out, num, sizeof(out));
+            term_push(out, 3);
+            return;
+        }
+        int rd = fat32_read_file("BIGTEST.TXT", rbuf, sizeof(rbuf));
+        int ok = (rd == (int)tlen);
+        if (ok) {
+            for (uint32_t i = 0; i < tlen; i++) {
+                if (rbuf[i] != wbuf[i]) { ok = 0; break; }
+            }
+        }
+        g_disk_count = fat32_list_root(g_disk_entries, 16);
+        g_dirty = 1;
+        kstrcpy(out, ok ? "DISK_MULTI=PASS BYTES=" : "DISK_MULTI=FAIL BYTES=", sizeof(out));
+        kutoa((uint64_t)(rd > 0 ? rd : 0), num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, " SECTORS=", sizeof(out));
+        kutoa((uint64_t)((tlen + 511U) / 512U), num, 10); kstrcat(out, num, sizeof(out));
+        term_push(out, ok ? 2 : 3);
     } else if (kstrcasecmp(cmd, "FOCUS") == 0) {
         int w = parse_win_name(arg1);
         if (w >= 0) { wm_open(w); term_push("OK", 2); }
@@ -2562,7 +2611,13 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
     }
     bb_rect(lx, y, lw, 24, 0x141926);
     bb_rect_alpha(lx, y + 23, lw, 1, 0xFFFFFF, 22);
-    bb_text(lx + 10, y + 8, pwd, g_finder_mode == 1 ? 0xFCD34D : 0x9ED0FF, 1, (lw - 20) / 8);
+    bb_text(lx + 10, y + 8, pwd, g_finder_mode == 1 ? 0xFCD34D : 0x9ED0FF, 1, (lw - (g_finder_mode == 1 ? 82 : 20)) / 8);
+    if (g_finder_mode == 1) {
+        int rbx = lx + lw - 66, rby = y + 4;
+        int rhov = q_hit_rect(g_mx, g_my, rbx, rby, 60, 16);
+        bb_round_rect(rbx, rby, 60, 16, 4, rhov ? 0xB45309 : 0x262E44, 240);
+        bb_text(rbx + 2, rby + 4, "Refresh", 0xFFFFFF, 1, 0);
+    }
 
     /* Entries */
     int row_y = y + 32;
@@ -3235,6 +3290,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Browser (e1000e HTTP)",       "",                0, WIN_BROWSER },
         { "App Store (263 Qasida Apps)", "",                0, WIN_APPS },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
+        { "DISKTEST (Multi-Sec FAT32)",  "DISKTEST",        1, -1 },
         { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
         { "CR3ISO   (Per-Proc CR3)",     "CR3ISO",          1, -1 },
         { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
@@ -3724,7 +3780,7 @@ static void handle_mouse_click(int x, int y) {
         }
         /* Finder sidebar toggle (RAMFS vs NVMe Disk) & row click -> open directory, run .ELF in Ring-3, or view file in Notes */
         if (id == WIN_FINDER) {
-            int bx = w->x + 1, by = w->y + 29;
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
             if (q_hit_rect(x, y, bx + 6, by + 26, 96, 16)) {
                 g_finder_mode = 0; g_finder_sel = 0; g_dirty = 1; return;
             }
@@ -3732,6 +3788,16 @@ static void handle_mouse_click(int x, int y) {
                 g_finder_mode = 1; g_finder_sel = 0;
                 g_disk_count = fat32_list_root(g_disk_entries, 16);
                 g_dirty = 1; return;
+            }
+            if (g_finder_mode == 1) {
+                int flx = bx + 109, flw = bw - 109;
+                if (q_hit_rect(x, y, flx + flw - 66, by + 4, 60, 16)) {
+                    g_disk_count = fat32_list_root(g_disk_entries, 16);
+                    if (g_finder_sel >= g_disk_count && g_disk_count > 0) g_finder_sel = g_disk_count - 1;
+                    term_push("Finder NVMe Disk refreshed.", 4);
+                    g_dirty = 1;
+                    return;
+                }
             }
             int lx = w->x + 110, ry0 = w->y + 60;
             if (x >= lx && y >= ry0) {

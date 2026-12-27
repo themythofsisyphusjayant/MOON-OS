@@ -577,15 +577,53 @@ static int fat32_read_file(const char *name, char *out_buf, int max_len) {
     return -3;
 }
 
+static void fat32_free_chain(uint32_t start_clus) {
+    uint32_t cur = start_clus;
+    for (int guard = 0; guard < 1024 && cur >= 2 && cur < 0x0FFFFFF8; guard++) {
+        uint32_t nxt = fat32_get_entry(cur);
+        fat32_set_entry(cur, 0);
+        cur = nxt;
+    }
+}
+
+static int fat32_write_chain(uint32_t first_clus, const char *data, uint32_t len) {
+    static uint8_t dbuf[512];
+    uint32_t written = 0;
+    uint32_t cur = first_clus;
+    for (int guard = 0; guard < 64; guard++) {
+        uint32_t lba = fat32_clus_to_lba(cur);
+        for (uint32_t s = 0; s < g_fat_spc; s++) {
+            for (int i = 0; i < 512; i++) dbuf[i] = 0;
+            uint32_t chunk = (len > written) ? (len - written) : 0;
+            if (chunk > 512) chunk = 512;
+            for (uint32_t i = 0; i < chunk; i++) dbuf[i] = (uint8_t)data[written + i];
+            if (disk_rw_sector(lba + s, dbuf, 1) != 0) return -4;
+            written += chunk;
+            if (written >= len) break;
+        }
+        if (written >= len) {
+            uint32_t tail = fat32_get_entry(cur);
+            if (fat32_set_entry(cur, 0x0FFFFFFF) != 0) return -5;
+            if (tail >= 2 && tail < 0x0FFFFFF8) fat32_free_chain(tail);
+            return 0;
+        }
+        uint32_t nxt = fat32_get_entry(cur);
+        if (nxt < 2 || nxt >= 0x0FFFFFF8) {
+            nxt = fat32_alloc_cluster();
+            if (nxt < 2) return -6;
+            if (fat32_set_entry(cur, nxt) != 0) return -7;
+        }
+        cur = nxt;
+    }
+    return -8;
+}
+
 static int fat32_write_file(const char *name, const char *data, uint32_t len) {
     if (!g_fat_ready) return -1;
-    if (len > 512) len = 512; /* single-sector fast path for step 5 demo */
+    if (len > 4096) len = 4096; /* multi-sector / multi-cluster up to 4 KiB */
     char target[11];
     fat32_make_83(name, target);
     static uint8_t sec[512];
-    static uint8_t dbuf[512];
-    for (int i = 0; i < 512; i++) dbuf[i] = 0;
-    for (uint32_t i = 0; i < len; i++) dbuf[i] = (uint8_t)data[i];
 
     uint32_t clus = g_fat_root_clus;
     int free_lba = -1, free_off = -1;
@@ -609,7 +647,9 @@ static int fat32_write_file(const char *name, const char *data, uint32_t len) {
                     uint32_t fclus = (hi << 16) | lo;
                     if (fclus < 2) fclus = fat32_alloc_cluster();
                     if (fclus < 2) return -3;
-                    if (disk_rw_sector(fat32_clus_to_lba(fclus), dbuf, 1) != 0) return -4;
+                    int wr = fat32_write_chain(fclus, data, len);
+                    if (wr != 0) return wr;
+                    if (disk_rw_sector(lba + s, sec, 0) != 0) return -9;
                     e[20] = (uint8_t)((fclus >> 16) & 0xFF);
                     e[21] = (uint8_t)((fclus >> 24) & 0xFF);
                     e[26] = (uint8_t)(fclus & 0xFF);
@@ -629,7 +669,8 @@ create_new:
     if (free_lba < 0) return -5;
     uint32_t new_clus = fat32_alloc_cluster();
     if (new_clus < 2) return -6;
-    if (disk_rw_sector(fat32_clus_to_lba(new_clus), dbuf, 1) != 0) return -7;
+    int wr = fat32_write_chain(new_clus, data, len);
+    if (wr != 0) return wr;
     if (disk_rw_sector((uint64_t)free_lba, sec, 0) != 0) return -8;
     uint8_t *e = &sec[free_off];
     for (int i = 0; i < 32; i++) e[i] = 0;
@@ -644,6 +685,37 @@ create_new:
     e[30] = (uint8_t)((len >> 16) & 0xFF);
     e[31] = (uint8_t)((len >> 24) & 0xFF);
     return disk_rw_sector((uint64_t)free_lba, sec, 1);
+}
+
+static int fat32_delete_file(const char *name) {
+    if (!g_fat_ready) return -1;
+    char target[11];
+    fat32_make_83(name, target);
+    static uint8_t sec[512];
+    uint32_t clus = g_fat_root_clus;
+    while (clus >= 2 && clus < 0x0FFFFFF8) {
+        uint32_t lba = fat32_clus_to_lba(clus);
+        for (uint32_t s = 0; s < g_fat_spc; s++) {
+            if (disk_rw_sector(lba + s, sec, 0) != 0) return -2;
+            for (int off = 0; off < 512; off += 32) {
+                uint8_t *e = &sec[off];
+                if (e[0] == 0x00) return -3;
+                if (e[0] == 0xE5 || e[11] == 0x0F || (e[11] & 0x18)) continue;
+                int match = 1;
+                for (int i = 0; i < 11; i++) if ((char)e[i] != target[i]) { match = 0; break; }
+                if (!match) continue;
+                uint32_t hi = (uint32_t)(e[20] | (e[21] << 8));
+                uint32_t lo = (uint32_t)(e[26] | (e[27] << 8));
+                uint32_t fclus = (hi << 16) | lo;
+                e[0] = 0xE5;
+                if (disk_rw_sector(lba + s, sec, 1) != 0) return -4;
+                if (fclus >= 2 && fclus < 0x0FFFFFF8) fat32_free_chain(fclus);
+                return 0;
+            }
+        }
+        clus = fat32_get_entry(clus);
+    }
+    return -3;
 }
 
 typedef struct {
