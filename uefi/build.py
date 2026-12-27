@@ -139,6 +139,9 @@ def main():
     qs_fg = os.path.join(HERE, "qasida_sys.fg")
     qs_c = os.path.join(OUT, "qasida_sys.c")
     qs_obj = os.path.join(OUT, "qasida_sys.obj")
+    qg_fg = os.path.join(HERE, "qasida_gfx.fg")
+    qg_c = os.path.join(OUT, "qasida_gfx.c")
+    qg_obj = os.path.join(OUT, "qasida_gfx.obj")
     l_c = os.path.join(HERE, "loader.c")
     l_obj = os.path.join(OUT, "loader.obj")
     efi = os.path.join(OUT, "BOOTX64.EFI")
@@ -155,6 +158,7 @@ def main():
     compile_qasida_freestanding(p5_fg, p5_c, rename_entry="p5")
     compile_qasida_freestanding(dq_fg, dq_c, rename_entry="dq")
     compile_qasida_freestanding(qs_fg, qs_c, rename_entry="qs")
+    compile_qasida_freestanding(qg_fg, qg_c, rename_entry="qg")
 
     cflags = [
         "clang",
@@ -181,6 +185,7 @@ def main():
     subprocess.run(cflags + ["-c", p5_c, "-o", p5_obj], check=True)
     subprocess.run(cflags + ["-c", dq_c, "-o", dq_obj], check=True)
     subprocess.run(cflags + ["-c", qs_c, "-o", qs_obj], check=True)
+    subprocess.run(cflags + ["-c", qg_c, "-o", qg_obj], check=True)
     subprocess.run(cflags + ["-c", l_c, "-o", l_obj], check=True)
 
     subprocess.run([
@@ -201,6 +206,7 @@ def main():
         p5_obj,
         dq_obj,
         qs_obj,
+        qg_obj,
     ], check=True)
 
     verify_pe32_plus(efi)

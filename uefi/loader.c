@@ -187,6 +187,19 @@ extern long long q_dns_valid_label_char(long long ch);
 extern long long q_dns_valid_port(long long port);
 extern long long q_sys_selftest(void);
 
+/* ---- Symbols compiled directly from uefi/qasida_gfx.fg (12th Qasida module) ---- */
+extern long long q_gfx_blend(long long bg, long long fg, long long alpha);
+extern long long q_gfx_round_inset(long long r, long long dy);
+extern long long q_gfx_wall_rgb(long long theme, long long y, long long h);
+extern long long q_gfx_horizon_color(long long theme);
+extern long long q_gfx_accent_color(long long theme);
+extern long long q_tz_wrap_min(long long utc_min, long long offset_min);
+extern long long q_gfx_selftest(void);
+
+static int g_theme = 0;         /* 0=Midnight, 1=Aurora, 2=Graphite */
+static int g_tz_offset_min = 0; /* 0=UTC, 330=IST (+5:30), -480=PST (-8:00) */
+static int g_finder_new_seq = 1;
+
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -559,11 +572,7 @@ static inline uint32_t pack_px(uint32_t rgb) {
 }
 
 static inline uint32_t blend_rgb(uint32_t bg, uint32_t fg, uint32_t alpha) {
-    uint32_t inv = 255 - alpha;
-    uint32_t r = (((fg >> 16) & 0xFF) * alpha + ((bg >> 16) & 0xFF) * inv) >> 8;
-    uint32_t g = (((fg >> 8)  & 0xFF) * alpha + ((bg >> 8)  & 0xFF) * inv) >> 8;
-    uint32_t b = (( fg        & 0xFF) * alpha + ( bg        & 0xFF) * inv) >> 8;
-    return (r << 16) | (g << 8) | b;
+    return (uint32_t)q_gfx_blend((long long)bg, (long long)fg, (long long)alpha);
 }
 
 static inline void bb_put(int x, int y, uint32_t rgb) {
@@ -604,14 +613,7 @@ static void bb_round_rect(int x, int y, int w, int h, int r, uint32_t rgb, uint3
         int dy = 0;
         if (yy < r) dy = r - yy;
         else if (yy >= h - r) dy = yy - (h - r - 1);
-        int inset = 0;
-        if (dy > 0) {
-            int r2 = r * r;
-            int dy2 = dy * dy;
-            int dx = r;
-            while (dx > 0 && dx * dx + dy2 > r2) dx--;
-            inset = r - dx;
-        }
+        int inset = (dy > 0) ? (int)q_gfx_round_inset(r, dy) : 0;
         int x0 = x + inset;
         int x1 = x + w - inset;
         if (alpha >= 255) {
@@ -1384,16 +1386,17 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=History Tab=Complete Esc=Close", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v27 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("11 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("MOON-OS v28 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("12 Freestanding Qasida modules | 300 Apps", 2);
         term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
         term_push("BitChat Noise XX + Ed25519 + Vault Seal", 2);
     } else if (kstrcasecmp(cmd, "QWM") == 0) {
         int wm_ok = (int)q_desktop_selftest();
         int sys_ok = (int)q_sys_selftest();
-        g_qwm_pass = (wm_ok && sys_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS QASIDA_SYS=PASS MODULES=11" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int gfx_ok = (int)q_gfx_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS MODULES=12" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
     } else if (kstrcasecmp(cmd, "TILE") == 0) {
         wm_tile_all();
         term_push("Tiled all windows (desktop_qasida.fg).", 2);
@@ -2727,36 +2730,24 @@ static void exec_cmd(const char *line) {
 static void draw_wallpaper(void) {
     int W = (int)g_boot.fb_width;
     int H = (int)g_boot.fb_height;
-    /* Smooth dusk -> deep indigo -> violet-black gradient */
+    /* Smooth theme gradient computed in pure Qasida (qasida_gfx.fg) */
     for (int y = 0; y < H; y++) {
-        uint32_t t = (uint32_t)(y * 255 / (H > 1 ? H - 1 : 1));
-        uint32_t r, g, b;
-        if (t < 140) {
-            uint32_t k = t * 255 / 140;
-            r = 12 + (k * 28) / 255;
-            g = 18 + (k * 34) / 255;
-            b = 46 + (k * 76) / 255;
-        } else {
-            uint32_t k = (t - 140) * 255 / 115;
-            r = 40 + (k * 42) / 255;
-            g = 52 - (k * 24) / 255;
-            b = 122 - (k * 48) / 255;
-        }
-        uint32_t rgb = (r << 16) | (g << 8) | b;
+        uint32_t rgb = (uint32_t)q_gfx_wall_rgb(g_theme, y, H);
         uint32_t *row = &g_backbuf[y * W];
         for (int x = 0; x < W; x++) row[x] = rgb;
     }
 
-    /* Subtle horizon glow */
+    /* Subtle horizon glow tinted by active Qasida theme */
+    uint32_t glow_col = (uint32_t)q_gfx_horizon_color(g_theme);
     int gx = W / 2, gy = H - 80;
     for (int dy = -180; dy <= 80; dy += 2) {
         for (int dx = -360; dx <= 360; dx += 2) {
             int d = (dx * dx) / 4 + dy * dy;
             if (d < 32000) {
                 uint32_t a = (uint32_t)((32000 - d) * 48 / 32000);
-                bb_blend(gx + dx, gy + dy, 0xFF77B8, a);
-                bb_blend(gx + dx + 1, gy + dy, 0xFF77B8, a);
-                bb_blend(gx + dx, gy + dy + 1, 0xFF77B8, a);
+                bb_blend(gx + dx, gy + dy, glow_col, a);
+                bb_blend(gx + dx + 1, gy + dy, glow_col, a);
+                bb_blend(gx + dx, gy + dy + 1, glow_col, a);
             }
         }
     }
@@ -2899,7 +2890,7 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
             bb_text(lx + 14, row_y, "(no FAT32 disk mounted)", 0x8B949E, 1, (lw - 24) / 8);
         } else {
             for (int i = 0; i < g_disk_count; i++) {
-                if (row_y + 20 > y + bh - 8) break;
+                if (row_y + 20 > y + bh - 28) break;
                 if (idx_row == g_finder_sel) {
                     bb_round_rect(lx + 6, row_y - 3, lw - 12, 18, 4, 0xD97706, 175);
                 }
@@ -2922,27 +2913,49 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
             }
             if (idx_row == 0) bb_text(lx + 14, row_y, "(empty FAT32 volume)", 0x8B949E, 1, 0);
         }
-        return;
-    }
-    for (int i = 1; i < FS_MAX_INODES; i++) {
-        if (g_inodes[i].type == FS_TYPE_FREE || g_inodes[i].parent != g_cwd) continue;
-        if (row_y + 20 > y + bh - 8) break;
-        if (idx_row == g_finder_sel) {
-            bb_round_rect(lx + 6, row_y - 3, lw - 12, 18, 4, 0x2F6FEB, 190);
+    } else {
+        for (int i = 1; i < FS_MAX_INODES; i++) {
+            if (g_inodes[i].type == FS_TYPE_FREE || g_inodes[i].parent != g_cwd) continue;
+            if (row_y + 20 > y + bh - 28) break;
+            if (idx_row == g_finder_sel) {
+                bb_round_rect(lx + 6, row_y - 3, lw - 12, 18, 4, 0x2F6FEB, 190);
+            }
+            if (g_inodes[i].type == FS_TYPE_DIR) {
+                bb_round_rect(lx + 12, row_y, 12, 10, 2, 0x58A6FF, 255);
+                bb_text(lx + 30, row_y + 1, g_inodes[i].name, 0xFFFFFF, 1, (lw - 44) / 8);
+            } else {
+                bb_rect(lx + 13, row_y, 10, 11, 0xE6EDF3);
+                bb_text(lx + 30, row_y + 1, g_inodes[i].name, 0xD0D8E8, 1, (lw - 100) / 8);
+                char sz[16]; kutoa(g_inodes[i].size, sz, 10); kstrcat(sz, "B", sizeof(sz));
+                bb_text(lx + lw - 52, row_y + 1, sz, 0x8B949E, 1, 0);
+            }
+            row_y += 22;
+            idx_row++;
         }
-        if (g_inodes[i].type == FS_TYPE_DIR) {
-            bb_round_rect(lx + 12, row_y, 12, 10, 2, 0x58A6FF, 255);
-            bb_text(lx + 30, row_y + 1, g_inodes[i].name, 0xFFFFFF, 1, (lw - 44) / 8);
-        } else {
-            bb_rect(lx + 13, row_y, 10, 11, 0xE6EDF3);
-            bb_text(lx + 30, row_y + 1, g_inodes[i].name, 0xD0D8E8, 1, (lw - 100) / 8);
-            char sz[16]; kutoa(g_inodes[i].size, sz, 10); kstrcat(sz, "B", sizeof(sz));
-            bb_text(lx + lw - 52, row_y + 1, sz, 0x8B949E, 1, 0);
-        }
-        row_y += 22;
-        idx_row++;
+        if (idx_row == 0) bb_text(lx + 14, row_y, "(empty folder)", 0x8B949E, 1, 0);
     }
-    if (idx_row == 0) bb_text(lx + 14, row_y, "(empty folder)", 0x8B949E, 1, 0);
+    /* Finder bottom action bar */
+    int ay = y + bh - 24;
+    bb_rect(lx, ay, lw, 24, 0x131824);
+    bb_rect_alpha(lx, ay, lw, 1, g_finder_mode == 1 ? 0xD97706 : 0x3B82F6, 120);
+    int btw = (lw - 20) / 3;
+    const char *lbl[3] = {
+        g_finder_mode == 1 ? "1.5K" : "+Dir",
+        g_finder_mode == 1 ? "Ref"  : "+File",
+        "Del"
+    };
+    const uint32_t col[3] = {
+        g_finder_mode == 1 ? 0xB45309 : 0x1D4ED8,
+        g_finder_mode == 1 ? 0x334155 : 0x15803D,
+        0x7F1D1D
+    };
+    for (int bi = 0; bi < 3; bi++) {
+        int bx0 = lx + 6 + bi * (btw + 4);
+        int hov = q_hit_rect(g_mx, g_my, bx0, ay + 3, btw, 18);
+        bb_round_rect(bx0, ay + 3, btw, 18, 4, col[bi], hov ? 255 : 210);
+        int lw0 = (int)kstrlen(lbl[bi]) * 8;
+        bb_text(bx0 + (btw - lw0) / 2, ay + 8, lbl[bi], 0xFFFFFF, 1, 0);
+    }
 }
 
 static void draw_terminal_body(Window *w, int x, int y, int bw, int bh) {
@@ -4355,7 +4368,7 @@ static void handle_mouse_click(int x, int y) {
         }
         /* Finder sidebar toggle (RAMFS vs NVMe Disk) & row click -> open directory, run .ELF in Ring-3, or view file in Notes */
         if (id == WIN_FINDER) {
-            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
             if (q_hit_rect(x, y, bx + 6, by + 26, 96, 16)) {
                 g_finder_mode = 0; g_finder_sel = 0; g_dirty = 1; return;
             }
@@ -4364,8 +4377,60 @@ static void handle_mouse_click(int x, int y) {
                 g_disk_count = fat32_list_root(g_disk_entries, 16);
                 g_dirty = 1; return;
             }
+            /* Bottom action bar: RAMFS [+Dir][+File][Del], NVMe Disk [1.5K][Ref][Del] */
+            int flx = bx + 109, flw = bw - 109;
+            int ay = by + bh - 24;
+            if (x >= flx && y >= ay && y < ay + 24) {
+                int btw = (flw - 20) / 3;
+                for (int bi = 0; bi < 3; bi++) {
+                    int bx0 = flx + 6 + bi * (btw + 4);
+                    if (q_hit_rect(x, y, bx0, ay + 3, btw, 18)) {
+                        if (g_finder_mode == 1) {
+                            if (bi == 0) exec_cmd("DISKTEST");
+                            else if (bi == 1) {
+                                g_disk_count = fat32_list_root(g_disk_entries, 16);
+                                term_push("Finder NVMe Disk refreshed.", 4);
+                            } else if (g_finder_sel >= 0 && g_finder_sel < g_disk_count) {
+                                char cmdl[48];
+                                kstrcpy(cmdl, "DISKRM ", sizeof(cmdl));
+                                kstrcat(cmdl, g_disk_entries[g_finder_sel].name, sizeof(cmdl));
+                                exec_cmd(cmdl);
+                            }
+                        } else {
+                            char num[16], cmdl[64];
+                            if (bi == 0) {
+                                kutoa((uint64_t)g_finder_new_seq++, num, 10);
+                                kstrcpy(cmdl, "MKDIR DIR_", sizeof(cmdl));
+                                kstrcat(cmdl, num, sizeof(cmdl));
+                                exec_cmd(cmdl);
+                            } else if (bi == 1) {
+                                kutoa((uint64_t)g_finder_new_seq++, num, 10);
+                                kstrcpy(cmdl, "WRITE NOTE_", sizeof(cmdl));
+                                kstrcat(cmdl, num, sizeof(cmdl));
+                                kstrcat(cmdl, ".TXT Created in Finder GUI", sizeof(cmdl));
+                                exec_cmd(cmdl);
+                            } else {
+                                int cur = 0;
+                                for (int i = 1; i < FS_MAX_INODES; i++) {
+                                    if (g_inodes[i].type == FS_TYPE_FREE || g_inodes[i].parent != g_cwd) continue;
+                                    if (cur == g_finder_sel) {
+                                        kstrcpy(cmdl, "RM ", sizeof(cmdl));
+                                        kstrcat(cmdl, g_inodes[i].name, sizeof(cmdl));
+                                        exec_cmd(cmdl);
+                                        if (g_finder_sel > 0) g_finder_sel--;
+                                        break;
+                                    }
+                                    cur++;
+                                }
+                            }
+                        }
+                        g_dirty = 1;
+                        return;
+                    }
+                }
+                return;
+            }
             if (g_finder_mode == 1) {
-                int flx = bx + 109, flw = bw - 109;
                 if (q_hit_rect(x, y, flx + flw - 66, by + 4, 60, 16)) {
                     g_disk_count = fat32_list_root(g_disk_entries, 16);
                     if (g_finder_sel >= g_disk_count && g_disk_count > 0) g_finder_sel = g_disk_count - 1;
@@ -4638,7 +4703,9 @@ static void moonos_kernel_main(void) {
     serial_puts(g_qwm_pass ? "QASIDA_WM=PASS\r\n" : "QASIDA_WM=FAIL\r\n");
     int qsys_ok = (int)q_sys_selftest();
     serial_puts(qsys_ok ? "QASIDA_SYS=PASS\r\n" : "QASIDA_SYS=FAIL\r\n");
-    if (!qsys_ok) g_qwm_pass = 0;
+    int qgfx_ok = (int)q_gfx_selftest();
+    serial_puts(qgfx_ok ? "QASIDA_GFX=PASS\r\n" : "QASIDA_GFX=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
     bitchat_init();

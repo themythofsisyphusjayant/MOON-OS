@@ -1,0 +1,128 @@
+// MOON-OS Graphics Compositor Math, Wallpaper Themes, Shell Lexer & Clock — 100% Freestanding Qasida
+// 12th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+
+// ---- Pixel Blending & BGR Conversion ----
+fn q_gfx_blend(bg: int, fg: int, alpha: int) -> int {
+  let mut a = alpha;
+  if a < 0 { a = 0; }
+  if a > 256 { a = 256; }
+  let inv = 256 - a;
+  let r = (((fg >> 16) & 255) * a + ((bg >> 16) & 255) * inv) >> 8;
+  let g = (((fg >> 8) & 255) * a + ((bg >> 8) & 255) * inv) >> 8;
+  let b = ((fg & 255) * a + (bg & 255) * inv) >> 8;
+  return (r << 16) | (g << 8) | b;
+}
+
+// Compute horizontal corner inset for rounded rectangle of radius r at vertical distance dy
+fn q_gfx_round_inset(r: int, dy: int) -> int {
+  if r <= 0 || dy <= 0 { return 0; }
+  let r2 = r * r;
+  let dy2 = dy * dy;
+  let mut dx = r;
+  while dx > 0 && dx * dx + dy2 > r2 {
+    dx = dx - 1;
+  }
+  return r - dx;
+}
+
+// ---- Live Theme Engine (0=Midnight Dusk, 1=Aurora Emerald, 2=Graphite Pro) ----
+fn q_gfx_wall_rgb(theme: int, y: int, h: int) -> int {
+  let mut denom = h - 1;
+  if denom < 1 { denom = 1; }
+  let t = (y * 255) / denom;
+  if theme == 1 { // Aurora Emerald
+    if t < 140 {
+      let k = (t * 255) / 140;
+      let r = 6 + (k * 10) / 255;
+      let g = 28 + (k * 52) / 255;
+      let b = 42 + (k * 64) / 255;
+      return (r << 16) | (g << 8) | b;
+    }
+    let k = ((t - 140) * 255) / 115;
+    let r = 16 + (k * 20) / 255;
+    let g = 80 - (k * 42) / 255;
+    let b = 106 - (k * 44) / 255;
+    return (r << 16) | (g << 8) | b;
+  }
+  if theme == 2 { // Graphite Pro
+    if t < 140 {
+      let k = (t * 255) / 140;
+      let r = 18 + (k * 20) / 255;
+      let g = 21 + (k * 22) / 255;
+      let b = 28 + (k * 26) / 255;
+      return (r << 16) | (g << 8) | b;
+    }
+    let k = ((t - 140) * 255) / 115;
+    let r = 38 - (k * 16) / 255;
+    let g = 43 - (k * 18) / 255;
+    let b = 54 - (k * 20) / 255;
+    return (r << 16) | (g << 8) | b;
+  }
+  // Theme 0: Midnight Dusk (classic MOON-OS)
+  if t < 140 {
+    let k = (t * 255) / 140;
+    let r = 12 + (k * 28) / 255;
+    let g = 18 + (k * 34) / 255;
+    let b = 46 + (k * 76) / 255;
+    return (r << 16) | (g << 8) | b;
+  }
+  let k = ((t - 140) * 255) / 115;
+  let r = 40 + (k * 42) / 255;
+  let g = 52 - (k * 24) / 255;
+  let b = 122 - (k * 48) / 255;
+  return (r << 16) | (g << 8) | b;
+}
+
+fn q_gfx_horizon_color(theme: int) -> int {
+  if theme == 1 { return 3462041; }  // 0x34D399 emerald aurora glow
+  if theme == 2 { return 6329846; }  // 0x6095F6 cool steel blue glow
+  return 16742328;                   // 0xFF77B8 pink dusk glow
+}
+
+fn q_gfx_accent_color(theme: int) -> int {
+  if theme == 1 { return 1096065; }  // 0x10B981 emerald
+  if theme == 2 { return 6582652; }  // 0x64748B slate / 0x64717C
+  return 2450411;                    // 0x2563EB macOS royal blue
+}
+
+// ---- Timezone Clock Offset Math (IST +330m, UTC 0m, PST -480m) ----
+fn q_tz_wrap_min(utc_min: int, offset_min: int) -> int {
+  let mut m = (utc_min + offset_min) % 1440;
+  if m < 0 { m = m + 1440; }
+  return m;
+}
+
+// ---- Shell Lexer Primitives ----
+fn q_sh_is_space(ch: int) -> int {
+  if ch == 32 || ch == 9 || ch == 10 || ch == 13 { return 1; }
+  return 0;
+}
+
+fn q_sh_is_digit(ch: int) -> int {
+  if ch >= 48 && ch <= 57 { return 1; }
+  return 0;
+}
+
+fn q_sh_to_upper(ch: int) -> int {
+  if ch >= 97 && ch <= 122 { return ch - 32; }
+  return ch;
+}
+
+fn q_gfx_selftest() -> int {
+  if q_gfx_blend(0, 16777215, 128) <= 0 { return 0; }
+  if q_gfx_round_inset(8, 8) != 8 { return 0; }
+  if q_gfx_round_inset(8, 0) != 0 { return 0; }
+  if q_gfx_wall_rgb(0, 0, 720) == q_gfx_wall_rgb(1, 0, 720) { return 0; }
+  if q_gfx_wall_rgb(1, 0, 720) == q_gfx_wall_rgb(2, 0, 720) { return 0; }
+  // 22:00 UTC + IST(+330m = +5:30) = 03:30 (210 min)
+  if q_tz_wrap_min(1320, 330) != 210 { return 0; }
+  // 02:00 UTC + PST(-480m = -8:00) = 18:00 (1080 min)
+  if q_tz_wrap_min(120, -480) != 1080 { return 0; }
+  if q_sh_is_space(32) != 1 || q_sh_is_space(65) != 0 { return 0; }
+  if q_sh_is_digit(55) != 1 || q_sh_to_upper(97) != 65 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}
