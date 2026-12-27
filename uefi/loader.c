@@ -196,9 +196,23 @@ extern long long q_gfx_accent_color(long long theme);
 extern long long q_tz_wrap_min(long long utc_min, long long offset_min);
 extern long long q_gfx_selftest(void);
 
+/* ---- Symbols compiled directly from uefi/qasida_calendar.fg (13th Qasida module) ---- */
+extern long long q_cal_is_leap(long long year);
+extern long long q_cal_days_in_month(long long year, long long month);
+extern long long q_cal_weekday(long long year, long long month, long long day);
+extern long long q_cal_prev_month(long long year, long long month);
+extern long long q_cal_next_month(long long year, long long month);
+extern long long q_txt_is_newline(long long ch);
+extern long long q_txt_step_word(long long prev_in_word, long long ch);
+extern long long q_scroll_clamp(long long scroll, long long total, long long visible);
+extern long long q_scroll_page(long long scroll, long long dir, long long page, long long total, long long visible);
+extern long long q_cal_selftest(void);
+
 static int g_theme = 0;         /* 0=Midnight, 1=Aurora, 2=Graphite */
 static int g_tz_offset_min = 0; /* 0=UTC, 330=IST (+5:30), -480=PST (-8:00) */
 static int g_finder_new_seq = 1;
+static int g_cal_year = 2026;
+static int g_cal_month = 12;
 
 static int hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -436,7 +450,7 @@ static char g_input_buf[TERM_COLS];
 static int g_input_len = 0;
 
 /* ---- Step 6: macOS-Style Window Manager ---- */
-#define NUM_WINDOWS  9
+#define NUM_WINDOWS  10
 #define WIN_FINDER   0
 #define WIN_TERMINAL 1
 #define WIN_NOTES    2
@@ -446,6 +460,7 @@ static int g_input_len = 0;
 #define WIN_APPS     6
 #define WIN_CALC     7
 #define WIN_SETTINGS 8
+#define WIN_CAL      9
 
 typedef struct {
     int x, y, w, h;
@@ -458,7 +473,7 @@ typedef struct {
 } Window;
 
 static Window g_wins[NUM_WINDOWS];
-static int g_zorder[NUM_WINDOWS] = { WIN_SETTINGS, WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+static int g_zorder[NUM_WINDOWS] = { WIN_CAL, WIN_SETTINGS, WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
 static int g_tz_idx = 0; /* 0=UTC, 1=IST (+5:30), 2=PST (-8:00) */
 static uint64_t g_prefs_saved_tick = 0;
 
@@ -893,6 +908,7 @@ static int parse_win_name(const char *s) {
     if (kstrcasecmp(s, "APPS") == 0 || kstrcasecmp(s, "STORE") == 0 || kstrcasecmp(s, "6") == 0) return WIN_APPS;
     if (kstrcasecmp(s, "CALC") == 0 || kstrcasecmp(s, "CALCULATOR") == 0 || kstrcasecmp(s, "7") == 0) return WIN_CALC;
     if (kstrcasecmp(s, "SETTINGS") == 0 || kstrcasecmp(s, "PREFS") == 0 || kstrcasecmp(s, "8") == 0) return WIN_SETTINGS;
+    if (kstrcasecmp(s, "CAL") == 0 || kstrcasecmp(s, "CALENDAR") == 0 || kstrcasecmp(s, "9") == 0) return WIN_CAL;
     return -1;
 }
 
@@ -1450,17 +1466,49 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=History Tab=Complete Esc=Close", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v28 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("12 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("MOON-OS v30 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("13 Freestanding Qasida modules | 300 Apps", 2);
         term_push("Preemptive CPL=3 IRQ0 | CR3 Isolation | ELF64", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
-        term_push("BitChat Noise XX + Ed25519 + Vault Seal", 2);
+        term_push("Settings/Themes | Calendar | BitChat + Vault", 2);
     } else if (kstrcasecmp(cmd, "QWM") == 0) {
         int wm_ok = (int)q_desktop_selftest();
         int sys_ok = (int)q_sys_selftest();
         int gfx_ok = (int)q_gfx_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS MODULES=12" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int cal_ok = (int)q_cal_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS M=13" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+    } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
+        int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
+        int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
+        if (arg1[0]) {
+            int pm = (int)katoi(arg1);
+            if (pm >= 1 && pm <= 12) cm = pm;
+        }
+        if (rest[0]) {
+            int py = (int)katoi(rest);
+            if (py >= 1970 && py <= 2099) cy = py;
+        }
+        g_cal_year = cy; g_cal_month = cm;
+        wm_open(WIN_CAL);
+        static const char *const mnames[12] = { "Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec" };
+        int ndays = (int)q_cal_days_in_month(cy, cm);
+        int wd0 = (int)q_cal_weekday(cy, cm, 1);
+        kstrcpy(out, "CAL ", sizeof(out)); kstrcat(out, mnames[cm - 1], sizeof(out)); kstrcat(out, " ", sizeof(out));
+        kutoa((uint64_t)cy, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, " (days=", sizeof(out)); kutoa((uint64_t)ndays, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, " wd1=", sizeof(out)); kutoa((uint64_t)wd0, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, ")", sizeof(out));
+        term_push(out, 5);
+        term_push("Su Mo Tu We Th Fr Sa", 4);
+        char row[32]; int rp = 0;
+        for (int s = 0; s < wd0; s++) { row[rp++] = ' '; row[rp++] = ' '; row[rp++] = ' '; }
+        for (int d = 1; d <= ndays; d++) {
+            row[rp++] = (char)((d >= 10) ? ('0' + d / 10) : ' ');
+            row[rp++] = (char)('0' + d % 10);
+            row[rp++] = ' ';
+            if ((wd0 + d) % 7 == 0 || d == ndays) { row[rp] = 0; term_push(row, 1); rp = 0; }
+        }
     } else if (kstrcasecmp(cmd, "SETTINGS") == 0 || kstrcasecmp(cmd, "PREFS") == 0) {
         wm_open(WIN_SETTINGS);
         term_push("Opened System Settings (themes, TZ, disk save).", 2);
@@ -2964,12 +3012,12 @@ static void draw_finder_body(Window *w, int x, int y, int bw, int bh) {
     }
     bb_rect(lx, y, lw, 24, 0x141926);
     bb_rect_alpha(lx, y + 23, lw, 1, 0xFFFFFF, 22);
-    bb_text(lx + 10, y + 8, pwd, g_finder_mode == 1 ? 0xFCD34D : 0x9ED0FF, 1, (lw - (g_finder_mode == 1 ? 82 : 20)) / 8);
+    bb_text(lx + 10, y + 8, pwd, g_finder_mode == 1 ? 0xFCD34D : 0x9ED0FF, 1, (lw - (g_finder_mode == 1 ? 88 : 20)) / 8);
     if (g_finder_mode == 1) {
-        int rbx = lx + lw - 66, rby = y + 4;
-        int rhov = q_hit_rect(g_mx, g_my, rbx, rby, 60, 16);
-        bb_round_rect(rbx, rby, 60, 16, 4, rhov ? 0xB45309 : 0x262E44, 240);
-        bb_text(rbx + 2, rby + 4, "Refresh", 0xFFFFFF, 1, 0);
+        int rbx = lx + lw - 72, rby = y + 4;
+        int rhov = q_hit_rect(g_mx, g_my, rbx, rby, 66, 16);
+        bb_round_rect(rbx, rby, 66, 16, 4, rhov ? 0xB45309 : 0x262E44, 240);
+        bb_text(rbx + 5, rby + 4, "Refresh", 0xFFFFFF, 1, 0);
     }
 
     /* Entries */
@@ -3102,7 +3150,7 @@ static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
 
         const char *s = g_notes_is_edit ? g_notes_edit_buf : (g_notes_is_disk ? g_notes_disk_buf : g_inodes[g_notes_inode].data);
         int max_cols = (bw - 24) / 8;
-        int bar_lim = g_notes_sealed ? 6 : 28;
+        int bar_lim = g_notes_sealed ? 6 : 42;
         char ln[80];
         int p = 0, ry = y + 32;
         for (int i = 0; s[i] && ry + 12 < y + bh - bar_lim; i++) {
@@ -3121,6 +3169,23 @@ static void draw_notes_body(Window *w, int x, int y, int bw, int bh) {
         if (g_notes_is_edit && g_notes_focus && ((g_pit_ticks / 40ULL) % 2ULL == 0ULL)) {
             int cx = x + 12 + p * 8;
             if (cx + 2 < x + bw - 8 && ry + 10 < y + bh - bar_lim) bb_rect(cx, ry - 1, 2, 11, 0xFCD34D);
+        }
+        if (!g_notes_sealed) {
+            int in_w = 0, n_words = 0, n_lines = 1, n_chars = 0;
+            for (int i = 0; s[i]; i++) {
+                n_chars++;
+                if (q_txt_is_newline((unsigned char)s[i])) n_lines++;
+                long long st = q_txt_step_word(in_w, (unsigned char)s[i]);
+                in_w = (int)(st >> 1);
+                if (st & 1) n_words++;
+            }
+            char stbuf[48], sn[16];
+            kutoa((uint64_t)n_words, sn, 10); kstrcpy(stbuf, sn, sizeof(stbuf)); kstrcat(stbuf, "w ", sizeof(stbuf));
+            kutoa((uint64_t)n_lines, sn, 10); kstrcat(stbuf, sn, sizeof(stbuf)); kstrcat(stbuf, "l ", sizeof(stbuf));
+            kutoa((uint64_t)n_chars, sn, 10); kstrcat(stbuf, sn, sizeof(stbuf)); kstrcat(stbuf, "c", sizeof(stbuf));
+            bb_rect(x, y + bh - 39, bw, 15, 0x181C28);
+            bb_text(x + 10, y + bh - 35, "Qasida:", 0x64748B, 1, 0);
+            bb_text(x + 70, y + bh - 35, stbuf, 0x93C5FD, 1, (bw - 80) / 8);
         }
     }
 
@@ -3654,7 +3719,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "12 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "13 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -3670,6 +3735,82 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
         int lw = (int)kstrlen(bl[i]) * 8;
         bb_text(bx0 + (btw - lw) / 2, ay + 11, bl[i], 0xFFFFFF, 1, 0);
     }
+}
+
+static void draw_cal_body(Window *w, int x, int y, int bw, int bh) {
+    bb_rect(x, y, bw, bh, 0x131722);
+    static const char *const mnames[12] = {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    };
+    uint32_t acc = (uint32_t)q_gfx_accent_color(g_theme);
+    int cm = g_cal_month;
+    if (cm < 1 || cm > 12) cm = 12;
+    int cy = g_cal_year;
+    if (cy < 1970 || cy > 2099) cy = 2026;
+
+    /* Header bar: [<]  December 2026  [>] */
+    bb_rect(x, y, bw, 32, 0x1B2234);
+    int h_prev = q_hit_rect(g_mx, g_my, x + 8, y + 6, 26, 20);
+    int h_next = q_hit_rect(g_mx, g_my, x + bw - 34, y + 6, 26, 20);
+    bb_round_rect(x + 8, y + 6, 26, 20, 5, h_prev ? acc : 0x262E44, 240);
+    bb_text(x + 17, y + 12, "<", 0xFFFFFF, 1, 0);
+    bb_round_rect(x + bw - 34, y + 6, 26, 20, 5, h_next ? acc : 0x262E44, 240);
+    bb_text(x + bw - 25, y + 12, ">", 0xFFFFFF, 1, 0);
+
+    char hdr[40], num[16];
+    kstrcpy(hdr, mnames[cm - 1], sizeof(hdr));
+    kstrcat(hdr, " ", sizeof(hdr));
+    kutoa((uint64_t)cy, num, 10);
+    kstrcat(hdr, num, sizeof(hdr));
+    int hw = (int)kstrlen(hdr) * 8;
+    bb_text(x + (bw - hw) / 2, y + 12, hdr, 0xFFFFFF, 1, 0);
+
+    /* Weekday headers */
+    static const char *const wdays[7] = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
+    int gx = x + 12, cw = (bw - 24) / 7;
+    int gy = y + 40;
+    for (int c = 0; c < 7; c++) {
+        bb_text(gx + c * cw + (cw - 16) / 2, gy, wdays[c], (c == 0 || c == 6) ? 0xF87171 : 0x94A3B8, 1, 0);
+    }
+    bb_rect_alpha(x + 10, gy + 14, bw - 20, 1, 0xFFFFFF, 35);
+
+    /* Pure Qasida month grid */
+    int ndays = (int)q_cal_days_in_month(cy, cm);
+    int wd0 = (int)q_cal_weekday(cy, cm, 1);
+    int is_cur_m = ((int)g_boot.year == cy && (int)g_boot.month == cm);
+    int rh = 24;
+    for (int d = 1; d <= ndays; d++) {
+        int slot = wd0 + (d - 1);
+        int row = slot / 7;
+        int col = slot % 7;
+        int cx0 = gx + col * cw;
+        int cy0 = gy + 20 + row * rh;
+        int is_today = (is_cur_m && (int)g_boot.day == d);
+        if (is_today) {
+            bb_round_rect(cx0 + 2, cy0 - 3, cw - 4, 20, 6, acc, 255);
+        }
+        num[0] = (char)((d >= 10) ? ('0' + d / 10) : ' ');
+        num[1] = (char)('0' + d % 10);
+        num[2] = 0;
+        uint32_t tc = is_today ? 0xFFFFFF : ((col == 0 || col == 6) ? 0xFCA5A5 : 0xE6EDF3);
+        bb_text(cx0 + (cw - 16) / 2, cy0 + 3, num, tc, 1, 0);
+    }
+
+    /* Footer bar: Qasida date badge + [Today] button */
+    int ay = y + bh - 28;
+    bb_rect(x, ay, bw, 28, 0x101420);
+    char foot[40];
+    kutoa((uint64_t)g_boot.year, num, 10); kstrcpy(foot, num, sizeof(foot)); kstrcat(foot, "-", sizeof(foot));
+    if (g_boot.month < 10) kstrcat(foot, "0", sizeof(foot));
+    kutoa((uint64_t)g_boot.month, num, 10); kstrcat(foot, num, sizeof(foot)); kstrcat(foot, "-", sizeof(foot));
+    if (g_boot.day < 10) kstrcat(foot, "0", sizeof(foot));
+    kutoa((uint64_t)g_boot.day, num, 10); kstrcat(foot, num, sizeof(foot));
+    bb_text(x + 12, ay + 10, foot, 0x94A3B8, 1, 0);
+    int thx = x + bw - 68;
+    int thov = q_hit_rect(g_mx, g_my, thx, ay + 4, 58, 20);
+    bb_round_rect(thx, ay + 4, 58, 20, 5, acc, thov ? 255 : 220);
+    bb_text(thx + 9, ay + 10, "Today", 0xFFFFFF, 1, 0);
 }
 
 static void draw_window(int id, int focused) {
@@ -3699,6 +3840,7 @@ static void draw_window(int id, int focused) {
     else if (id == WIN_APPS)    draw_apps_body(w, bx, by, bw, bh);
     else if (id == WIN_CALC)    draw_calc_body(w, bx, by, bw, bh);
     else if (id == WIN_SETTINGS)draw_settings_body(w, bx, by, bw, bh);
+    else if (id == WIN_CAL)     draw_cal_body(w, bx, by, bw, bh);
 
     /* Qubes-style Trust-Colored Borders (PERFECT_OS_PLAN #5) */
     uint32_t tcol = 0x58A6FF; /* default trusted local */
@@ -3710,6 +3852,7 @@ static void draw_window(int id, int focused) {
     if (id == WIN_APPS)    tcol = 0x38BDF8; /* Cyan/Sky: Native App Store */
     if (id == WIN_CALC)    tcol = 0x2DD4BF; /* Teal: Qasida Calculator */
     if (id == WIN_SETTINGS)tcol = (uint32_t)q_gfx_accent_color(g_theme);
+    if (id == WIN_CAL)     tcol = 0xF43F5E; /* Rose: Calendar */
     bb_round_border(w->x, w->y, w->w, w->h, 10, tcol, focused ? 200 : 95);
     for (int i = 0; i < 3; i++) {
         int off = 5 + i * 4;
@@ -3731,9 +3874,9 @@ static void draw_dock(void) {
     bb_round_rect(dx, dy, dock_w, dock_h, 18, 0x161B2A, 175);
     bb_round_border(dx, dy, dock_w, dock_h, 18, 0xFFFFFF, 75);
 
-    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488, 0x475569 };
-    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=", "*" };
-    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc", "Prefs" };
+    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488, 0x475569, 0xE11D48 };
+    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=", "*", "C" };
+    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc", "Prefs", "Cal" };
 
     for (int i = 0; i < NUM_WINDOWS; i++) {
         int ix = dx + pad + i * (icon_sz + gap);
@@ -3863,7 +4006,8 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "App Store (300 Qasida Apps)", "",                0, WIN_APPS },
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
-        { "ABOUT    (MOON-OS v26)",      "ABOUT",           1, -1 },
+        { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
+        { "ABOUT    (MOON-OS v30)",      "ABOUT",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
         { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
@@ -4198,6 +4342,17 @@ static void handle_mouse_click(int x, int y) {
             g_dirty = 1;
             return;
         }
+        if (q_hit_rect(x, y, W - 92, 0, 84, 28)) {
+            g_menu_open = -1;
+            g_spot_open = 0;
+            if (!g_wins[WIN_CAL].closed && !g_wins[WIN_CAL].minimized && g_zorder[NUM_WINDOWS - 1] == WIN_CAL) {
+                g_wins[WIN_CAL].closed = 1;
+            } else {
+                wm_open(WIN_CAL);
+            }
+            g_dirty = 1;
+            return;
+        }
         if (q_hit_rect(x, y, 6, 0, 62, 28)) {
             g_spot_open = 0;
             g_menu_open = (g_menu_open == 0) ? -1 : 0;
@@ -4431,6 +4586,30 @@ static void handle_mouse_click(int x, int y) {
                     return;
                 }
             }
+        }
+        /* Calendar: [<] previous month, [>] next month, [Today] via Qasida */
+        if (id == WIN_CAL) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            if (q_hit_rect(x, y, bx + 8, by + 6, 26, 20)) {
+                long long p = q_cal_prev_month(g_cal_year, g_cal_month);
+                g_cal_year = (int)(p / 16); g_cal_month = (int)(p % 16);
+                g_dirty = 1;
+                return;
+            }
+            if (q_hit_rect(x, y, bx + bw - 34, by + 6, 26, 20)) {
+                long long n = q_cal_next_month(g_cal_year, g_cal_month);
+                g_cal_year = (int)(n / 16); g_cal_month = (int)(n % 16);
+                g_dirty = 1;
+                return;
+            }
+            int ay = by + bh - 28;
+            if (q_hit_rect(x, y, bx + bw - 68, ay + 4, 58, 20)) {
+                g_cal_year = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
+                g_cal_month = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
+                g_dirty = 1;
+                return;
+            }
+            return;
         }
         /* System Settings: live Qasida themes, timezone clock, and SETTINGS.CFG persistence */
         if (id == WIN_SETTINGS) {
@@ -4879,6 +5058,9 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_APPS]     = (Window){ 398, 128, 480, 322, 398, 128, 480, 322, 380, 280, 1, 0, 0, "App Store (300)" };
     g_wins[WIN_CALC]     = (Window){ 980, 108, 256, 322, 980, 108, 256, 322, 220, 280, 1, 0, 0, "Calculator" };
     g_wins[WIN_SETTINGS] = (Window){ 476, 150, 328, 274, 476, 150, 328, 274, 290, 250, 1, 0, 0, "System Settings" };
+    g_wins[WIN_CAL]      = (Window){ 946, 40,  312, 268, 946, 40,  312, 268, 270, 240, 1, 0, 0, "Calendar" };
+    if (g_boot.year >= 1970 && g_boot.year <= 2099) g_cal_year = (int)g_boot.year;
+    if (g_boot.month >= 1 && g_boot.month <= 12) g_cal_month = (int)g_boot.month;
     wm_focus(WIN_TERMINAL);
     g_qwm_pass = (int)q_desktop_selftest();
     serial_puts(g_qwm_pass ? "QASIDA_WM=PASS\r\n" : "QASIDA_WM=FAIL\r\n");
@@ -4886,7 +5068,9 @@ static void moonos_kernel_main(void) {
     serial_puts(qsys_ok ? "QASIDA_SYS=PASS\r\n" : "QASIDA_SYS=FAIL\r\n");
     int qgfx_ok = (int)q_gfx_selftest();
     serial_puts(qgfx_ok ? "QASIDA_GFX=PASS\r\n" : "QASIDA_GFX=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok) g_qwm_pass = 0;
+    int qcal_ok = (int)q_cal_selftest();
+    serial_puts(qcal_ok ? "QASIDA_CAL=PASS\r\n" : "QASIDA_CAL=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, Caps, Noise XX, X25519, ChaCha20-Poly1305 */
     bitchat_init();
