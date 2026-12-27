@@ -2307,6 +2307,23 @@ static void exec_cmd(const char *line) {
             term_push(out, 5);
             return;
         }
+        if (kstrcasecmp(cmd, "PREEMPT") == 0) {
+            int rc = ring3_run_preempt_test();
+            if (rc == 0) {
+                g_sched_tasks[2].ticks += g_pr_sw;
+                audit_append("SCHED:R3_PREEMPT_OK");
+            }
+            kstrcpy(out, (rc == 0) ? "R3_PREEMPT=PASS SW=" : "R3_PREEMPT=FAIL SW=", sizeof(out));
+            kutoa(g_pr_sw, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " HITS=", sizeof(out)); kutoa(g_pr_hits[0], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, ",", sizeof(out)); kutoa(g_pr_hits[1], num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, (rc == 0) ? 2 : 3);
+            kstrcpy(out, "TASK_A=", sizeof(out)); kutoa(g_pr_count[0], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " TASK_B=", sizeof(out)); kutoa(g_pr_count[1], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " EXC=", sizeof(out)); kutoa(g_cpu_exceptions, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, (rc == 0) ? 5 : 3);
+            return;
+        }
         if (kstrcasecmp(cmd, "RUNELF") == 0) {
             if (!g_fat_ready) { term_push("ERR: no FAT32 disk", 3); return; }
             if (!arg1[0]) { term_push("Usage: RUNELF HELLO.ELF", 3); return; }
@@ -2856,6 +2873,9 @@ static void draw_system_body(Window *w, int x, int y, int bw, int bh) {
         kstrcpy(buf, "CR3_A: 0x", sizeof(buf)); kutoa(g_k_cr3, num, 16); kstrcat(buf, num, sizeof(buf));
         bb_text(x + 12, ry, buf, 0xFCD34D, 1, (bw - 24) / 8); ry += 15;
         kstrcpy(buf, "CR3_B: 0x", sizeof(buf)); kutoa(g_proc_b_cr3, num, 16); kstrcat(buf, num, sizeof(buf));
+        if (g_preempt_pass) {
+            kstrcat(buf, "  R3SW:", sizeof(buf)); kutoa(g_pr_sw, num, 10); kstrcat(buf, num, sizeof(buf));
+        }
         bb_text(x + 12, ry, buf, g_cr3_iso_pass ? 0x34D399 : 0xF87171, 1, (bw - 24) / 8);
         return;
     }
@@ -3327,6 +3347,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "DNS TEST (RFC 1035 UDP)",     "DNS TEST",        1, -1 },
         { "DISKTEST (Multi-Sec FAT32)",  "DISKTEST",        1, -1 },
         { "SCHED    (100Hz RR Sched)",   "SCHED",           1, -1 },
+        { "PREEMPT  (CPL=3 IRQ0 Switch)","PREEMPT",         1, -1 },
         { "CR3ISO   (Per-Proc CR3)",     "CR3ISO",          1, -1 },
         { "KPAGING  (Kernel PML4 Walk)", "KPAGING",         1, -1 },
         { "RING3    (CPL=3 Syscall)",    "RING3",           1, -1 },
