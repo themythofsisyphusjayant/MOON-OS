@@ -216,6 +216,9 @@ extern void q_tls13_expand_label(int64_t secret32, int64_t label, int64_t llen, 
 
 /* ---- Symbols compiled directly from uefi/qasida_net.fg (14th Qasida module) ---- */
 extern long long q_net_selftest(void);
+/* ---- Symbols compiled directly from uefi/qasida_x509.fg (15th Qasida module) ---- */
+extern long long q_x509_selftest(void);
+extern long long q_url_is_https(long long c0, long long c1, long long c2, long long c3, long long c4, long long c5);
 static int g_hkdf_pass = 0;
 static int g_tls13_kdf_pass = 0;
 
@@ -1540,17 +1543,17 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v33 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("14 Freestanding Qasida modules | 300 Apps", 2);
-        term_push("REAL TLS 1.3 Client (0x1303 X25519+ChaCha20)", 2);
-        term_push("HTTPS <host> | HTTP Redirects | 128L Scroll", 2);
+        term_push("MOON-OS v34 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("15 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("TLS 1.3 + X.509 DER Parser + Chunked HTTP/1.1", 2);
+        term_push("Auto 301/302 Redirects | 128L Scroll | Cal", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/TLS", 2);
     } else if (kstrcasecmp(cmd, "TLS13") == 0 || kstrcasecmp(cmd, "HKDF") == 0) {
         hkdf_tls13_selftest();
         term_push(g_hkdf_pass ? "RFC 5869 HKDF-SHA256 (A.1): PASS" : "RFC 5869 HKDF-SHA256: FAIL", g_hkdf_pass ? 2 : 3);
         term_push(g_tls13_kdf_pass ? "RFC 8446 TLS1.3 KDF: PASS" : "RFC 8446 TLS1.3 KDF: FAIL", g_tls13_kdf_pass ? 2 : 3);
-        term_push("Ready: X25519 + ChaCha20-Poly1305 + HKDF", 4);
-        term_push("Pending: TLS1.3 handshake + X.509 + HDA/AV", 4);
+        term_push("Ready: X25519 + ChaCha20 + HKDF + X.509 DER", 4);
+        term_push("Pending: Root CA signature check + HDA/AV", 4);
     } else if (kstrcasecmp(cmd, "SCROLL") == 0) {
         int vis = term_visible_rows();
         if (!arg1[0] || kstrcasecmp(arg1, "UP") == 0) term_scroll_move(1, 10);
@@ -1571,8 +1574,9 @@ static void exec_cmd(const char *line) {
         int gfx_ok = (int)q_gfx_selftest();
         int cal_ok = (int)q_cal_selftest();
         int net_ok = (int)q_net_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS M=14" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int x509_ok = (int)q_x509_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS X509=PASS M=15" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
     } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
         int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
         int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
@@ -2425,44 +2429,79 @@ static void exec_cmd(const char *line) {
         wm_open(WIN_BROWSER);
         term_push("Opened Browser (net:/ untrusted border)", 5);
     } else if (kstrcasecmp(cmd, "HTTPS") == 0) {
-        const char *host = arg1[0] ? arg1 : "example.com";
-        const char *path = (rest[0] == '/') ? rest : "/";
-        uint8_t ip[4] = {0, 0, 0, 0};
-        uint32_t ttl = 0; int cached = 0;
-        int dr = dns_resolve(host, ip, &ttl, &cached);
-        if (dr != 0) {
-            kstrcpy(out, "HTTPS DNS FAIL: ", sizeof(out)); kstrcat(out, host, sizeof(out));
-            term_push(out, 3);
-            return;
-        }
-        kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, host, sizeof(out));
-        kstrcat(out, " -> ", sizeof(out));
-        kutoa(ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
-        kutoa(ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
-        kutoa(ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
-        kutoa(ip[3], num, 10); kstrcat(out, num, sizeof(out));
-        kstrcat(out, ":443", sizeof(out));
-        term_push(out, 4);
+        char cur_host[80], cur_path[80];
+        kstrcpy(cur_host, arg1[0] ? arg1 : "example.com", sizeof(cur_host));
+        kstrcpy(cur_path, (rest[0] == '/') ? rest : "/", sizeof(cur_path));
+        int ok_any = 0;
+        for (int hop = 0; hop < 3; hop++) {
+            uint8_t ip[4] = {0, 0, 0, 0};
+            uint32_t ttl = 0; int cached = 0;
+            int dr = dns_resolve(cur_host, ip, &ttl, &cached);
+            if (dr != 0) {
+                kstrcpy(out, "HTTPS DNS FAIL: ", sizeof(out)); kstrcat(out, cur_host, sizeof(out));
+                term_push(out, 3);
+                break;
+            }
+            kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, cur_host, sizeof(out));
+            kstrcat(out, " -> ", sizeof(out));
+            kutoa(ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+            kutoa(ip[3], num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, ":443", sizeof(out));
+            term_push(out, 4);
 
-        kstrcpy(g_http_url, "https://", sizeof(g_http_url));
-        kstrcat(g_http_url, host, sizeof(g_http_url));
-        kstrcat(g_http_url, path, sizeof(g_http_url));
-        int rc = tls13_https_get(ip, host, path);
-        if (rc > 0) {
+            kstrcpy(g_http_url, "https://", sizeof(g_http_url));
+            kstrcat(g_http_url, cur_host, sizeof(g_http_url));
+            kstrcat(g_http_url, cur_path, sizeof(g_http_url));
+            int rc = tls13_https_get(ip, cur_host, cur_path);
+            if (rc <= 0) {
+                kstrcpy(out, "TLS13_FAIL rc=", sizeof(out));
+                kitoa(rc, num); kstrcat(out, num, sizeof(out));
+                kstrcat(out, " ", sizeof(out)); kstrcat(out, g_tls_last_err, sizeof(out));
+                term_push(out, 3);
+                break;
+            }
+            ok_any = 1;
             kstrcpy(out, "TLS13_HS=OK 0x1303 FIN=", sizeof(out));
             kstrcat(out, g_tls_fin_verified ? "OK" : "NO", sizeof(out));
             kstrcat(out, " CERT=", sizeof(out)); kutoa((uint64_t)g_tls_cert_bytes, num, 10); kstrcat(out, num, sizeof(out));
             kstrcat(out, "B DEC=", sizeof(out)); kutoa((uint64_t)rc, num, 10); kstrcat(out, num, sizeof(out));
             kstrcat(out, "B", sizeof(out));
             term_push(out, 2);
-            term_push("TLS13_CA=UNVERIFIED (X.509 CA pending)", 5);
-            wm_open(WIN_BROWSER);
-        } else {
-            kstrcpy(out, "TLS13_FAIL rc=", sizeof(out));
-            kitoa(rc, num); kstrcat(out, num, sizeof(out));
-            kstrcat(out, " ", sizeof(out)); kstrcat(out, g_tls_last_err, sizeof(out));
-            term_push(out, 3);
+
+            kstrcpy(out, "X509 CN=", sizeof(out));
+            kstrcat(out, g_tls_cert_cn[0] ? g_tls_cert_cn : "?", sizeof(out));
+            kstrcat(out, " HOST=", sizeof(out));
+            kstrcat(out, g_tls_host_match ? "MATCH" : "MISMATCH", sizeof(out));
+            kstrcat(out, " DATE=", sizeof(out));
+            kstrcat(out, g_tls_date_ok ? "OK" : "EXP", sizeof(out));
+            term_push(out, (g_tls_host_match && g_tls_date_ok) ? 2 : 5);
+            term_push("SIG=UNVERIFIED (root CA pending)", 5);
+
+            if (q_http_is_redirect(g_http_code) && g_http_location[0] &&
+                q_url_is_https((unsigned char)g_http_location[0], (unsigned char)g_http_location[1],
+                               (unsigned char)g_http_location[2], (unsigned char)g_http_location[3],
+                               (unsigned char)g_http_location[4], (unsigned char)g_http_location[5]) &&
+                g_http_location[6] == '/' && g_http_location[7] == '/') {
+                const char *s = g_http_location + 8;
+                int hp = 0;
+                while (*s && *s != '/' && *s != ':' && hp < 78) cur_host[hp++] = *s++;
+                cur_host[hp] = 0;
+                if (*s == ':') while (*s && *s != '/') s++;
+                int pp = 0;
+                if (*s == '/') { while (*s && pp < 78) cur_path[pp++] = *s++; }
+                else cur_path[pp++] = '/';
+                cur_path[pp] = 0;
+                kstrcpy(out, "REDIRECT -> https://", sizeof(out));
+                kstrcat(out, cur_host, sizeof(out));
+                kstrcat(out, cur_path, sizeof(out));
+                term_push(out, 4);
+                continue;
+            }
+            break;
         }
+        if (ok_any) wm_open(WIN_BROWSER);
     } else if (kstrcasecmp(cmd, "GET") == 0) {
         g_tls_ok = 0;
         uint8_t ip[4] = {10, 0, 2, 2};
@@ -3614,8 +3653,14 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
 
     /* Security compartment banner: emerald for real TLS 1.3, orange for plaintext HTTP */
     if (g_tls_ok) {
-        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x064E3B, 255);
-        bb_text(x + 14, y + 59, "TLS 1.3 0x1303 | CA: UNVERIFIED (Qasida)", 0x6EE7B7, 1, (bw - 28) / 8);
+        char tb[64];
+        kstrcpy(tb, "TLS 1.3 | H:", sizeof(tb));
+        kstrcat(tb, g_tls_host_match ? "OK" : "NO", sizeof(tb));
+        kstrcat(tb, " D:", sizeof(tb));
+        kstrcat(tb, g_tls_date_ok ? "OK" : "EXP", sizeof(tb));
+        kstrcat(tb, " | SIG:UNVER (CA)", sizeof(tb));
+        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, (g_tls_host_match && g_tls_date_ok) ? 0x064E3B : 0x713F12, 255);
+        bb_text(x + 14, y + 59, tb, (g_tls_host_match && g_tls_date_ok) ? 0x6EE7B7 : 0xFDE047, 1, (bw - 28) / 8);
     } else {
         bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x431407, 255);
         bb_text(x + 14, y + 59, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
@@ -3899,7 +3944,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "14 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "15 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -4187,7 +4232,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v33)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v34)",      "ABOUT",           1, -1 },
         { "HTTPS    (TLS 1.3 example)",  "HTTPS example.com /", 1, -1 },
         { "TLS13    (HKDF-SHA256 Test)", "TLS13",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
@@ -5275,7 +5320,9 @@ static void moonos_kernel_main(void) {
     serial_puts(qcal_ok ? "QASIDA_CAL=PASS\r\n" : "QASIDA_CAL=FAIL\r\n");
     int qnet_ok = (int)q_net_selftest();
     serial_puts(qnet_ok ? "QASIDA_NET=PASS\r\n" : "QASIDA_NET=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok) g_qwm_pass = 0;
+    int qx509_ok = (int)q_x509_selftest();
+    serial_puts(qx509_ok ? "QASIDA_X509=PASS\r\n" : "QASIDA_X509=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, HKDF, TLS 1.3 KDF, Caps, Noise XX, X25519 */
     bitchat_init();

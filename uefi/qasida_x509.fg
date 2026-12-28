@@ -1,0 +1,71 @@
+// MOON-OS ASN.1/DER X.509, URL & HTTP Chunked Helpers — 100% Freestanding Qasida
+// 15th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+
+// Decode ASCII hex digit ('0'-'9', 'a'-'f', 'A'-'F'), returns -1 if invalid.
+fn q_http_hex_val(ch: int) -> int {
+  if ch >= 48 && ch <= 57 { return ch - 48; }
+  if ch >= 97 && ch <= 102 { return ch - 87; }
+  if ch >= 65 && ch <= 70 { return ch - 55; }
+  return -1;
+}
+
+// Check if URL prefix starts with "https:" (case-insensitive)
+fn q_to_lower(ch: int) -> int {
+  if ch >= 65 && ch <= 90 { return ch + 32; }
+  return ch;
+}
+
+fn q_url_is_https(c0: int, c1: int, c2: int, c3: int, c4: int, c5: int) -> int {
+  if q_to_lower(c0) == 104 && q_to_lower(c1) == 116 && q_to_lower(c2) == 116 &&
+     q_to_lower(c3) == 112 && q_to_lower(c4) == 115 && c5 == 58 {
+    return 1;
+  }
+  return 0;
+}
+
+// ASN.1 DER tag helpers (ITU-T X.690)
+fn q_asn1_is_constructed(tag: int) -> int {
+  if (tag & 32) != 0 { return 1; }
+  return 0;
+}
+
+fn q_asn1_is_seq(tag: int) -> int {
+  if (tag & 255) == 48 { return 1; } // 0x30 SEQUENCE
+  return 0;
+}
+
+fn q_asn1_is_set(tag: int) -> int {
+  if (tag & 255) == 49 { return 1; } // 0x31 SET
+  return 0;
+}
+
+// Compare YYYYMMDD integer date against inclusive [not_before, not_after] range
+fn q_x509_date_in_range(today: int, nb: int, na: int) -> int {
+  if nb <= 0 || na <= 0 { return 0; }
+  if today < nb || today > na { return 0; }
+  return 1;
+}
+
+// Parse 2-digit decimal pair (e.g. UTCTime "26" -> 2026)
+fn q_x509_parse_2d(d0: int, d1: int) -> int {
+  if d0 < 48 || d0 > 57 || d1 < 48 || d1 > 57 { return -1; }
+  return (d0 - 48) * 10 + (d1 - 48);
+}
+
+fn q_x509_selftest() -> int {
+  if q_http_hex_val(48) != 0 || q_http_hex_val(57) != 9 { return 0; }
+  if q_http_hex_val(97) != 10 || q_http_hex_val(70) != 15 { return 0; }
+  if q_http_hex_val(122) != -1 { return 0; }
+  if q_url_is_https(72, 84, 84, 80, 83, 58) != 1 { return 0; } // "HTTPS:"
+  if q_url_is_https(104, 116, 116, 112, 58, 47) != 0 { return 0; } // "http:/"
+  if q_asn1_is_seq(48) != 1 || q_asn1_is_constructed(48) != 1 { return 0; }
+  if q_asn1_is_set(49) != 1 || q_asn1_is_constructed(4) != 0 { return 0; }
+  if q_x509_date_in_range(20261228, 20260101, 20270301) != 1 { return 0; }
+  if q_x509_date_in_range(20280101, 20260101, 20270301) != 0 { return 0; }
+  if q_x509_parse_2d(50, 54) != 26 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}

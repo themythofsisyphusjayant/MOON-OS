@@ -111,7 +111,46 @@ static int tcp_send_seg(const uint8_t dst_ip[4], uint16_t sport, uint16_t dport,
     return net_tx_frame(pkt, (uint16_t)(14 + ip_len));
 }
 
+extern long long q_http_hex_val(long long ch);
+
+static int http_is_chunked(const char *raw, int hdr_end) {
+    for (int i = 0; i + 26 < hdr_end; i++) {
+        if (i > 0 && raw[i - 1] != '\n') continue;
+        if (http_hdr_match(raw + i, hdr_end - i, "Transfer-Encoding:")) {
+            for (int k = i + 18; k + 7 <= hdr_end && raw[k] != '\r' && raw[k] != '\n'; k++) {
+                if (http_hdr_match(raw + k, hdr_end - k, "chunked")) return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int http_dechunk(const char *in, int len, char *out, int max_out) {
+    int p = 0, op = 0;
+    while (p < len && op + 1 < max_out) {
+        int sz = 0, digits = 0;
+        while (p < len && in[p] != '\r' && in[p] != '\n' && in[p] != ';') {
+            int v = (int)q_http_hex_val((unsigned char)in[p]);
+            if (v < 0) break;
+            sz = (sz << 4) | v;
+            digits++;
+            p++;
+        }
+        while (p < len && in[p] != '\n') p++;
+        if (p < len && in[p] == '\n') p++;
+        if (digits == 0 || sz <= 0) break;
+        for (int k = 0; k < sz && p < len && op + 1 < max_out; k++) {
+            out[op++] = in[p++];
+        }
+        if (p < len && in[p] == '\r') p++;
+        if (p < len && in[p] == '\n') p++;
+    }
+    out[op] = 0;
+    return op;
+}
+
 static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
+    static char dechunked[16384];
     int in_tag = 0, in_skip = 0, p = 0, body_started = 0;
     int tag_len = 0;
     char tag_buf[12];
@@ -124,9 +163,17 @@ static void http_strip_html(const char *raw, int rlen, char *out, int max_out) {
             break;
         }
     }
-    if (!body_started) start = 0;
-    for (int i = start; i < rlen && p + 1 < max_out; i++) {
-        char c = raw[i];
+    const char *src = raw;
+    int slen = rlen;
+    if (body_started && http_is_chunked(raw, start)) {
+        slen = http_dechunk(raw + start, rlen - start, dechunked, sizeof(dechunked));
+        src = dechunked;
+        start = 0;
+    } else if (!body_started) {
+        start = 0;
+    }
+    for (int i = start; i < slen && p + 1 < max_out; i++) {
+        char c = src[i];
         if (c == '<') { in_tag = 1; tag_len = 0; continue; }
         if (c == '>') {
             in_tag = 0;

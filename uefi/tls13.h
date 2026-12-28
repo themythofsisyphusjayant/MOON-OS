@@ -25,6 +25,11 @@ extern long long q_tls13_rec_len(long long h3, long long h4);
 extern long long q_tls13_is_chacha_suite(long long b0, long long b1);
 
 static uint8_t g_tls_aead_ws[19456] __attribute__((aligned(16)));
+extern long long q_asn1_is_seq(long long tag);
+extern long long q_asn1_is_set(long long tag);
+extern long long q_x509_date_in_range(long long today, long long nb, long long na);
+extern long long q_x509_parse_2d(long long d0, long long d1);
+
 static uint8_t g_tls_kdf_ws[4096] __attribute__((aligned(16)));
 static uint8_t g_tls_transcript[32768] __attribute__((aligned(4)));
 static int g_tls_tr_len = 0;
@@ -35,7 +40,7 @@ static int g_tls_st_pos = 0;
 
 static uint8_t g_tls_rec_ct[17000] __attribute__((aligned(16)));
 static uint8_t g_tls_rec_pt[17000] __attribute__((aligned(16)));
-static uint8_t g_tls_http_raw[8192] __attribute__((aligned(4)));
+static uint8_t g_tls_http_raw[16384] __attribute__((aligned(4)));
 static int g_tls_http_raw_len = 0;
 
 /* Live telemetry reported to Terminal & Browser */
@@ -43,7 +48,180 @@ static int g_tls_ok = 0;
 static int g_tls_cert_bytes = 0;
 static int g_tls_fin_verified = 0;
 static int g_tls_dec_bytes = 0;
+static int g_tls_host_match = 0;
+static int g_tls_date_ok = 0;
+static int g_tls_cert_nb = 0;
+static int g_tls_cert_na = 0;
+static char g_tls_cert_cn[64];
 static char g_tls_last_err[64];
+
+static int der_read_tlv(const uint8_t *buf, int len, int *pos, uint8_t *tag, int *voff, int *vlen) {
+    if (*pos + 2 > len) return -1;
+    *tag = buf[(*pos)++];
+    uint8_t lb = buf[(*pos)++];
+    int l = 0;
+    if ((lb & 0x80) == 0) {
+        l = lb;
+    } else {
+        int nb = lb & 0x7F;
+        if (nb <= 0 || nb > 3 || *pos + nb > len) return -2;
+        for (int i = 0; i < nb; i++) l = (l << 8) | buf[(*pos)++];
+    }
+    if (*pos + l > len) return -3;
+    *voff = *pos;
+    *vlen = l;
+    *pos += l;
+    return 0;
+}
+
+static int der_parse_time(uint8_t tag, const uint8_t *v, int vlen) {
+    if (tag == 0x17 && vlen >= 6) { /* UTCTime: YYMMDD... */
+        int yy = (int)q_x509_parse_2d(v[0], v[1]);
+        int mm = (int)q_x509_parse_2d(v[2], v[3]);
+        int dd = (int)q_x509_parse_2d(v[4], v[5]);
+        if (yy < 0 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return 0;
+        int yyyy = (yy < 50) ? (2000 + yy) : (1900 + yy);
+        return yyyy * 10000 + mm * 100 + dd;
+    }
+    if (tag == 0x18 && vlen >= 8) { /* GeneralizedTime: YYYYMMDD... */
+        int y1 = (int)q_x509_parse_2d(v[0], v[1]);
+        int y2 = (int)q_x509_parse_2d(v[2], v[3]);
+        int mm = (int)q_x509_parse_2d(v[4], v[5]);
+        int dd = (int)q_x509_parse_2d(v[6], v[7]);
+        if (y1 < 0 || y2 < 0 || mm < 1 || mm > 12 || dd < 1 || dd > 31) return 0;
+        return (y1 * 100 + y2) * 10000 + mm * 100 + dd;
+    }
+    return 0;
+}
+
+static int x509_dns_match(const char *pat, int plen, const char *host) {
+    int hlen = 0;
+    while (host[hlen]) hlen++;
+    if (plen >= 2 && pat[0] == '*' && pat[1] == '.') {
+        /* Wildcard matches single subdomain label: *.example.com matches a.example.com */
+        int sfx = plen - 1; /* ".example.com" */
+        if (hlen <= sfx) return 0;
+        int dot = hlen - sfx;
+        for (int i = 0; i < dot; i++) if (host[i] == '.') return 0;
+        for (int i = 0; i < sfx; i++) {
+            char a = pat[1 + i], b = host[dot + i];
+            if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+            if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+            if (a != b) return 0;
+        }
+        return 1;
+    }
+    if (plen != hlen) return 0;
+    for (int i = 0; i < plen; i++) {
+        char a = pat[i], b = host[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+/* Parse REAL ASN.1/DER X.509 leaf certificate inside TLS 1.3 Certificate handshake body */
+static void tls_parse_x509_cert_msg(const uint8_t *msg, int mlen, const char *host) {
+    g_tls_cert_cn[0] = 0;
+    g_tls_cert_nb = 0;
+    g_tls_cert_na = 0;
+    g_tls_host_match = 0;
+    g_tls_date_ok = 0;
+    if (mlen < 8) return;
+    int p = 0;
+    int ctx_len = msg[p++];
+    p += ctx_len;
+    if (p + 6 > mlen) return;
+    int list_len = (msg[p] << 16) | (msg[p + 1] << 8) | msg[p + 2]; p += 3;
+    if (p + 3 > mlen || list_len < 3) return;
+    int der_len = (msg[p] << 16) | (msg[p + 1] << 8) | msg[p + 2]; p += 3;
+    if (p + der_len > mlen || der_len < 32) return;
+    const uint8_t *der = msg + p;
+
+    int cp = 0, vo = 0, vl = 0; uint8_t tag = 0;
+    if (der_read_tlv(der, der_len, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
+    int cert_end = vo + vl; cp = vo;
+    /* TBSCertificate */
+    if (der_read_tlv(der, cert_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
+    int tbs_end = vo + vl; cp = vo;
+    /* Optional [0] version */
+    if (cp < tbs_end && der[cp] == 0xA0) {
+        if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    }
+    /* serialNumber, signature */
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    /* issuer */
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    /* validity SEQUENCE { notBefore, notAfter } */
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
+    int vp = vo, vend = vo + vl, tvo = 0, tvl = 0; uint8_t ttag = 0;
+    if (der_read_tlv(der, vend, &vp, &ttag, &tvo, &tvl) == 0) g_tls_cert_nb = der_parse_time(ttag, der + tvo, tvl);
+    if (der_read_tlv(der, vend, &vp, &ttag, &tvo, &tvl) == 0) g_tls_cert_na = der_parse_time(ttag, der + tvo, tvl);
+    int today = (int)(g_boot.year * 10000 + g_boot.month * 100 + g_boot.day);
+    g_tls_date_ok = (int)q_x509_date_in_range(today, g_tls_cert_nb, g_tls_cert_na);
+
+    /* subject Name: walk SET -> SEQ { OID 2.5.4.3 (CN), string } */
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
+    int sp = vo, send = vo + vl;
+    while (sp < send) {
+        int ro = 0, rl = 0; uint8_t rtag = 0;
+        if (der_read_tlv(der, send, &sp, &rtag, &ro, &rl) != 0 || !q_asn1_is_set(rtag)) break;
+        int ap = ro, aend = ro + rl, so = 0, sl = 0; uint8_t stag = 0;
+        if (der_read_tlv(der, aend, &ap, &stag, &so, &sl) == 0 && q_asn1_is_seq(stag)) {
+            int op = so, oend = so + sl, oo = 0, ol = 0, co = 0, cl = 0; uint8_t otag = 0, ctag = 0;
+            if (der_read_tlv(der, oend, &op, &otag, &oo, &ol) == 0 && otag == 0x06 && ol == 3 &&
+                der[oo] == 0x55 && der[oo + 1] == 0x04 && der[oo + 2] == 0x03) {
+                if (der_read_tlv(der, oend, &op, &ctag, &co, &cl) == 0 && cl > 0) {
+                    int ncopy = cl < 62 ? cl : 62;
+                    for (int k = 0; k < ncopy; k++) g_tls_cert_cn[k] = (char)der[co + k];
+                    g_tls_cert_cn[ncopy] = 0;
+                    if (x509_dns_match((const char *)(der + co), cl, host)) g_tls_host_match = 1;
+                }
+            }
+        }
+    }
+    /* subjectPublicKeyInfo */
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    /* Optional [3] extensions -> scan for SAN OID 2.5.29.17 (55 1d 11) */
+    while (cp < tbs_end) {
+        if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) break;
+        if (tag == 0xA3) {
+            int ep = vo, eend = vo + vl, eo = 0, el = 0; uint8_t etag = 0;
+            if (der_read_tlv(der, eend, &ep, &etag, &eo, &el) != 0 || !q_asn1_is_seq(etag)) break;
+            int xp = eo, xend = eo + el;
+            while (xp < xend) {
+                int io = 0, il = 0; uint8_t itag = 0;
+                if (der_read_tlv(der, xend, &xp, &itag, &io, &il) != 0 || !q_asn1_is_seq(itag)) break;
+                int qp = io, qend = io + il, oo = 0, ol = 0; uint8_t otag = 0;
+                if (der_read_tlv(der, qend, &qp, &otag, &oo, &ol) == 0 && otag == 0x06 && ol == 3 &&
+                    der[oo] == 0x55 && der[oo + 1] == 0x1D && der[oo + 2] == 0x11) {
+                    /* Skip optional BOOLEAN critical */
+                    int xo = 0, xl = 0; uint8_t xtag = 0;
+                    while (qp < qend) {
+                        if (der_read_tlv(der, qend, &qp, &xtag, &xo, &xl) != 0) break;
+                        if (xtag == 0x04) { /* OCTET STRING wrapping GeneralNames SEQUENCE */
+                            int gp = xo, gend = xo + xl, go = 0, gl = 0; uint8_t gtag = 0;
+                            if (der_read_tlv(der, gend, &gp, &gtag, &go, &gl) == 0 && q_asn1_is_seq(gtag)) {
+                                int np = go, nend = go + gl, no = 0, nl = 0; uint8_t ntag = 0;
+                                while (np < nend) {
+                                    if (der_read_tlv(der, nend, &np, &ntag, &no, &nl) != 0) break;
+                                    if (ntag == 0x82 && nl > 0) { /* dNSName */
+                                        if (x509_dns_match((const char *)(der + no), nl, host)) {
+                                            g_tls_host_match = 1;
+                                        }
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 static uint64_t tls_rdtsc(void) {
     uint32_t lo, hi;
@@ -497,6 +675,7 @@ static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char
             if (hp + 4 + ml > hs_len) break;
             if (mt == 11) { /* Certificate */
                 g_tls_cert_bytes = ml;
+                tls_parse_x509_cert_msg(hs_stream + hp + 4, ml, host);
                 tls_tr_append(hs_stream + hp, 4 + ml);
             } else if (mt == 20 && ml == 32) { /* Server Finished! */
                 tls_tr_hash(tr_h); /* transcript UP TO CertificateVerify */
@@ -554,7 +733,7 @@ static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char
     while (*path && rp < 100) req[rp++] = *path++;
     const char *p2 = " HTTP/1.1\r\nHost: "; while (*p2) req[rp++] = *p2++;
     for (int i = 0; host[i] && rp < 190; i++) req[rp++] = host[i];
-    const char *p3 = "\r\nUser-Agent: MOON-OS/33\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+    const char *p3 = "\r\nUser-Agent: MOON-OS/34\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
     while (*p3 && rp < 254) req[rp++] = *p3++;
     req[rp] = 0;
     if (tls_send_encrypted(&conn, c_ap_k, c_ap_iv, &c_ap_seq, (const uint8_t *)req, rp, 0x17) != 0) {
@@ -563,7 +742,7 @@ static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char
 
     /* 8. Receive & Decrypt Server ApplicationData Records (skip post-HS NewSessionTickets!) */
     g_tls_http_raw_len = 0;
-    for (int recs = 0; recs < 12; recs++) {
+    for (int recs = 0; recs < 24; recs++) {
         rlen = tls_read_record(&conn, &rct, hdr5, g_tls_rec_ct, sizeof(g_tls_rec_ct));
         if (rlen <= 0) break;
         if (rct == 0x15) break;
@@ -586,7 +765,7 @@ static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char
             for (int i = 0; i < end && g_tls_http_raw_len + 1 < (int)sizeof(g_tls_http_raw); i++) {
                 g_tls_http_raw[g_tls_http_raw_len++] = g_tls_rec_pt[i];
             }
-            if (g_tls_http_raw_len >= 6000) break;
+            if (g_tls_http_raw_len >= 12000) break;
         }
     }
     g_tls_http_raw[g_tls_http_raw_len] = 0;
