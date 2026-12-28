@@ -1,0 +1,657 @@
+/* MOON-OS Real RFC 8446 TLS 1.3 Client over Intel e1000e TCP/IP.
+ * Uses 100% freestanding Qasida cryptography:
+ *   - X25519 ECDHE key exchange      (uefi/bitchat.fg: q_x25519_pubkey, q_x25519)
+ *   - ChaCha20-Poly1305 AEAD (0x1303)(uefi/bitchat.fg: q_aead_seal_big, q_aead_open_big)
+ *   - SHA-256 transcript hashing     (uefi/security.fg: q_sha256)
+ *   - HMAC-SHA256 / HKDF-SHA256      (uefi/security.fg: q_hmac_sha256, q_hkdf_extract, q_tls13_expand_label)
+ *   - Record/suite validation        (uefi/qasida_net.fg: q_tls13_valid_ct, q_tls13_rec_len, q_tls13_is_chacha_suite)
+ *
+ * HONEST SECURITY NOTE:
+ *   Performs REAL TLS 1.3 encrypted transport + verifies server Finished MAC.
+ *   X.509 certificate chain / root CA signature verification is NOT yet implemented
+ *   (reported openly as TLS13_CA=UNVERIFIED in terminal & browser).
+ */
+#ifndef MOONOS_TLS13_H
+#define MOONOS_TLS13_H
+
+#include <stdint.h>
+
+extern void q_aead_seal_big(long long key32, long long nonce12, long long aad, long long aad_len,
+                            long long pt, long long ct, long long pt_len, long long tag16, long long ws);
+extern long long q_aead_open_big(long long key32, long long nonce12, long long aad, long long aad_len,
+                                 long long ct, long long pt, long long ct_len, long long tag16, long long ws);
+extern long long q_tls13_valid_ct(long long ct);
+extern long long q_tls13_rec_len(long long h3, long long h4);
+extern long long q_tls13_is_chacha_suite(long long b0, long long b1);
+
+static uint8_t g_tls_aead_ws[19456] __attribute__((aligned(16)));
+static uint8_t g_tls_kdf_ws[4096] __attribute__((aligned(16)));
+static uint8_t g_tls_transcript[32768] __attribute__((aligned(4)));
+static int g_tls_tr_len = 0;
+
+static uint8_t g_tls_stream[32768] __attribute__((aligned(4)));
+static int g_tls_st_len = 0;
+static int g_tls_st_pos = 0;
+
+static uint8_t g_tls_rec_ct[17000] __attribute__((aligned(16)));
+static uint8_t g_tls_rec_pt[17000] __attribute__((aligned(16)));
+static uint8_t g_tls_http_raw[8192] __attribute__((aligned(4)));
+static int g_tls_http_raw_len = 0;
+
+/* Live telemetry reported to Terminal & Browser */
+static int g_tls_ok = 0;
+static int g_tls_cert_bytes = 0;
+static int g_tls_fin_verified = 0;
+static int g_tls_dec_bytes = 0;
+static char g_tls_last_err[64];
+
+static uint64_t tls_rdtsc(void) {
+    uint32_t lo, hi;
+    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | lo;
+}
+
+static void tls_rand32(uint8_t out[32], uint32_t tag) {
+    static uint32_t ctr = 1;
+    uint8_t seed[32] __attribute__((aligned(4)));
+    uint64_t t = tls_rdtsc() ^ (g_pit_ticks * 0x9E3779B97F4A7C15ULL) ^ ((uint64_t)tag << 32) ^ (ctr++);
+    for (int i = 0; i < 4; i++) {
+        t = t * 6364136223846793005ULL + 1442695040888963407ULL;
+        for (int b = 0; b < 8; b++) seed[i * 8 + b] = (uint8_t)(t >> (b * 8));
+    }
+    q_sha256((long long)(uintptr_t)seed, 32, (long long)(uintptr_t)out, (long long)(uintptr_t)g_tls_kdf_ws);
+}
+
+static void tls_make_nonce(const uint8_t iv[12], uint64_t seq, uint8_t out[12]) {
+    for (int i = 0; i < 12; i++) out[i] = iv[i];
+    for (int i = 0; i < 8; i++) out[11 - i] ^= (uint8_t)(seq >> (i * 8));
+}
+
+static void tls_derive_key_iv(const uint8_t secret[32], uint8_t key[32], uint8_t iv[12]) {
+    static uint8_t l_key[4] __attribute__((aligned(4))) = { 'k', 'e', 'y', 0 };
+    static uint8_t l_iv[4] __attribute__((aligned(4)))  = { 'i', 'v', 0, 0 };
+    static uint8_t empty[4] __attribute__((aligned(4))) = { 0, 0, 0, 0 };
+    q_tls13_expand_label((int64_t)(uintptr_t)secret, (int64_t)(uintptr_t)l_key, 3,
+                         (int64_t)(uintptr_t)empty, 0, (int64_t)(uintptr_t)key, 32,
+                         (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)secret, (int64_t)(uintptr_t)l_iv, 2,
+                         (int64_t)(uintptr_t)empty, 0, (int64_t)(uintptr_t)iv, 12,
+                         (int64_t)(uintptr_t)g_tls_kdf_ws);
+}
+
+static void tls_tr_append(const uint8_t *data, int len) {
+    for (int i = 0; i < len && g_tls_tr_len < (int)sizeof(g_tls_transcript); i++) {
+        g_tls_transcript[g_tls_tr_len++] = data[i];
+    }
+}
+
+static void tls_tr_hash(uint8_t out32[32]) {
+    q_sha256((long long)(uintptr_t)g_tls_transcript, g_tls_tr_len,
+             (long long)(uintptr_t)out32, (long long)(uintptr_t)g_tls_kdf_ws);
+}
+
+static void tls_set_err(const char *msg) {
+    int i = 0;
+    while (msg[i] && i < 62) { g_tls_last_err[i] = msg[i]; i++; }
+    g_tls_last_err[i] = 0;
+}
+
+typedef struct {
+    uint8_t dst_ip[4];
+    uint16_t sport;
+    uint16_t dport;
+    uint32_t seq;
+    uint32_t ack;
+    int closed;
+} TlsTcpConn;
+
+/* Pump RX frames into g_tls_stream with strict in-order seq/ack handling. */
+static int tls_tcp_pump(TlsTcpConn *c, int max_loops) {
+    static uint8_t rx[1600];
+    int got = 0;
+    for (int t = 0; t < max_loops; t++) {
+        int n = net_rx_frame(rx, sizeof(rx));
+        if (n < 54) {
+            if (got > 0 && t > 60000) break;
+            continue;
+        }
+        if (rx[12] != 0x08 || rx[13] != 0x00 || rx[23] != 6) continue;
+        uint8_t ihl = (uint8_t)((rx[14] & 0x0F) * 4);
+        uint16_t ip_tot = (uint16_t)((rx[16] << 8) | rx[17]);
+        uint8_t *tcp = rx + 14 + ihl;
+        uint16_t r_sport = (uint16_t)((tcp[0] << 8) | tcp[1]);
+        uint16_t r_dport = (uint16_t)((tcp[2] << 8) | tcp[3]);
+        if (r_sport != c->dport || r_dport != c->sport) continue;
+        uint32_t r_seq = ((uint32_t)tcp[4] << 24) | ((uint32_t)tcp[5] << 16) |
+                         ((uint32_t)tcp[6] << 8) | tcp[7];
+        uint8_t thl = (uint8_t)(((tcp[12] >> 4) & 0x0F) * 4);
+        uint8_t flags = tcp[13];
+        int dlen = (int)ip_tot - (int)ihl - (int)thl;
+        if (dlen > 0) {
+            if (r_seq == c->ack) {
+                /* Compact stream buffer if nearly full */
+                if (g_tls_st_len + dlen >= (int)sizeof(g_tls_stream)) {
+                    int rem = g_tls_st_len - g_tls_st_pos;
+                    if (g_tls_st_pos > 0 && rem >= 0) {
+                        for (int k = 0; k < rem; k++) g_tls_stream[k] = g_tls_stream[g_tls_st_pos + k];
+                        g_tls_st_len = rem;
+                        g_tls_st_pos = 0;
+                    }
+                }
+                if (g_tls_st_len + dlen < (int)sizeof(g_tls_stream)) {
+                    uint8_t *data = tcp + thl;
+                    for (int i = 0; i < dlen; i++) g_tls_stream[g_tls_st_len++] = data[i];
+                    c->ack += (uint32_t)dlen;
+                    got += dlen;
+                }
+            }
+            /* Re-ACK current contiguous sequence (handles duplicates & advances window) */
+            tcp_send_seg(c->dst_ip, c->sport, c->dport, c->seq, c->ack, TCP_FLAG_ACK, 0, 0);
+        }
+        if (flags & TCP_FLAG_FIN) {
+            if (r_seq + (uint32_t)(dlen > 0 ? dlen : 0) == c->ack) {
+                c->ack++;
+                tcp_send_seg(c->dst_ip, c->sport, c->dport, c->seq, c->ack, TCP_FLAG_FIN | TCP_FLAG_ACK, 0, 0);
+            }
+            c->closed = 1;
+            break;
+        }
+        if (flags & TCP_FLAG_RST) { c->closed = 1; break; }
+    }
+    return got;
+}
+
+/* Read one complete TLS record from g_tls_stream (pumping TCP as needed). */
+static int tls_read_record(TlsTcpConn *c, uint8_t *out_ct, uint8_t hdr5[5], uint8_t *payload, int max_pay) {
+    for (int tries = 0; tries < 24; tries++) {
+        int avail = g_tls_st_len - g_tls_st_pos;
+        if (avail >= 5) {
+            uint8_t *h = g_tls_stream + g_tls_st_pos;
+            int ct = h[0];
+            int rlen = (int)q_tls13_rec_len(h[3], h[4]);
+            if (!q_tls13_valid_ct(ct) || rlen < 0 || rlen > max_pay) {
+                tls_set_err("BAD TLS RECORD HDR");
+                return -1;
+            }
+            if (avail >= 5 + rlen) {
+                *out_ct = (uint8_t)ct;
+                for (int i = 0; i < 5; i++) hdr5[i] = h[i];
+                for (int i = 0; i < rlen; i++) payload[i] = h[5 + i];
+                g_tls_st_pos += 5 + rlen;
+                return rlen;
+            }
+        }
+        if (c->closed) return -2;
+        tls_tcp_pump(c, 500000);
+    }
+    return -3;
+}
+
+static int tls_send_encrypted(TlsTcpConn *c, const uint8_t key[32], const uint8_t iv[12], uint64_t *seq,
+                              const uint8_t *data, int dlen, uint8_t inner_ct) {
+    if (dlen > 900) return -1;
+    static uint8_t pt[920] __attribute__((aligned(16)));
+    static uint8_t ct[940] __attribute__((aligned(16)));
+    static uint8_t rec[960] __attribute__((aligned(16)));
+    static uint8_t nonce[12] __attribute__((aligned(4)));
+    static uint8_t tag[16] __attribute__((aligned(4)));
+
+    for (int i = 0; i < dlen; i++) pt[i] = data[i];
+    pt[dlen] = inner_ct;
+    int inner_len = dlen + 1;
+    int rec_len = inner_len + 16;
+
+    rec[0] = 0x17; rec[1] = 0x03; rec[2] = 0x03;
+    rec[3] = (uint8_t)(rec_len >> 8);
+    rec[4] = (uint8_t)(rec_len & 0xFF);
+
+    tls_make_nonce(iv, *seq, nonce);
+    q_aead_seal_big((int64_t)(uintptr_t)key, (int64_t)(uintptr_t)nonce,
+                    (int64_t)(uintptr_t)rec, 5,
+                    (int64_t)(uintptr_t)pt, (int64_t)(uintptr_t)ct, inner_len,
+                    (int64_t)(uintptr_t)tag, (int64_t)(uintptr_t)g_tls_aead_ws);
+    for (int i = 0; i < inner_len; i++) rec[5 + i] = ct[i];
+    for (int i = 0; i < 16; i++) rec[5 + inner_len + i] = tag[i];
+    (*seq)++;
+
+    int total = 5 + rec_len;
+    int r = tcp_send_seg(c->dst_ip, c->sport, c->dport, c->seq, c->ack, TCP_FLAG_PSH | TCP_FLAG_ACK, rec, (uint16_t)total);
+    if (r == 0) c->seq += (uint32_t)total;
+    return r;
+}
+
+static int tls_build_client_hello(const char *host, const uint8_t cli_pub[32], uint8_t *out, int *out_hs_off, int *out_hs_len) {
+    static uint8_t rnd[32] __attribute__((aligned(4)));
+    static uint8_t sid[32] __attribute__((aligned(4)));
+    tls_rand32(rnd, 0xC11E);
+    tls_rand32(sid, 0x51D0);
+
+    int hlen = 0;
+    while (host[hlen] && hlen < 96) hlen++;
+
+    int p = 5; /* reserve 5-byte TLS record header */
+    *out_hs_off = p;
+    out[p++] = 0x01; /* Handshake: ClientHello */
+    int len_pos = p; p += 3; /* reserve 3-byte handshake length */
+
+    out[p++] = 0x03; out[p++] = 0x03; /* legacy_version = TLS 1.2 */
+    for (int i = 0; i < 32; i++) out[p++] = rnd[i];
+    out[p++] = 32; /* legacy_session_id len */
+    for (int i = 0; i < 32; i++) out[p++] = sid[i];
+
+    /* cipher_suites: TLS_CHACHA20_POLY1305_SHA256 (0x1303) */
+    out[p++] = 0x00; out[p++] = 0x02;
+    out[p++] = 0x13; out[p++] = 0x03;
+
+    /* legacy_compression_methods: null */
+    out[p++] = 0x01; out[p++] = 0x00;
+
+    int ext_len_pos = p; p += 2;
+
+    /* 1. server_name (SNI = 0x0000) */
+    out[p++] = 0x00; out[p++] = 0x00;
+    int sni_ext = hlen + 5;
+    out[p++] = (uint8_t)(sni_ext >> 8); out[p++] = (uint8_t)(sni_ext & 0xFF);
+    int sni_lst = hlen + 3;
+    out[p++] = (uint8_t)(sni_lst >> 8); out[p++] = (uint8_t)(sni_lst & 0xFF);
+    out[p++] = 0x00; /* host_name */
+    out[p++] = (uint8_t)(hlen >> 8); out[p++] = (uint8_t)(hlen & 0xFF);
+    for (int i = 0; i < hlen; i++) out[p++] = (uint8_t)host[i];
+
+    /* 2. supported_groups (0x000a): x25519 (0x001d) */
+    out[p++] = 0x00; out[p++] = 0x0a; out[p++] = 0x00; out[p++] = 0x04;
+    out[p++] = 0x00; out[p++] = 0x02; out[p++] = 0x00; out[p++] = 0x1d;
+
+    /* 3. signature_algorithms (0x000d) */
+    out[p++] = 0x00; out[p++] = 0x0d; out[p++] = 0x00; out[p++] = 0x0c;
+    out[p++] = 0x00; out[p++] = 0x0a;
+    out[p++] = 0x04; out[p++] = 0x03; /* ecdsa_secp256r1_sha256 */
+    out[p++] = 0x08; out[p++] = 0x04; /* rsa_pss_rsae_sha256 */
+    out[p++] = 0x08; out[p++] = 0x07; /* ed25519 */
+    out[p++] = 0x04; out[p++] = 0x01; /* rsa_pkcs1_sha256 */
+    out[p++] = 0x05; out[p++] = 0x03; /* ecdsa_secp384r1_sha384 */
+
+    /* 4. supported_versions (0x002b): TLS 1.3 (0x0304) */
+    out[p++] = 0x00; out[p++] = 0x2b; out[p++] = 0x00; out[p++] = 0x03;
+    out[p++] = 0x02; out[p++] = 0x03; out[p++] = 0x04;
+
+    /* 5. psk_key_exchange_modes (0x002d): psk_dhe_ke (1) */
+    out[p++] = 0x00; out[p++] = 0x2d; out[p++] = 0x00; out[p++] = 0x02;
+    out[p++] = 0x01; out[p++] = 0x01;
+
+    /* 6. key_share (0x0033): x25519 (0x001d), 32-byte pubkey */
+    out[p++] = 0x00; out[p++] = 0x33; out[p++] = 0x00; out[p++] = 0x26;
+    out[p++] = 0x00; out[p++] = 0x24;
+    out[p++] = 0x00; out[p++] = 0x1d; out[p++] = 0x00; out[p++] = 0x20;
+    for (int i = 0; i < 32; i++) out[p++] = cli_pub[i];
+
+    int ext_len = p - (ext_len_pos + 2);
+    out[ext_len_pos] = (uint8_t)(ext_len >> 8);
+    out[ext_len_pos + 1] = (uint8_t)(ext_len & 0xFF);
+
+    int hs_body = p - (len_pos + 3);
+    out[len_pos] = (uint8_t)(hs_body >> 16);
+    out[len_pos + 1] = (uint8_t)(hs_body >> 8);
+    out[len_pos + 2] = (uint8_t)(hs_body & 0xFF);
+
+    int rec_len = p - 5;
+    out[0] = 0x16; out[1] = 0x03; out[2] = 0x01;
+    out[3] = (uint8_t)(rec_len >> 8); out[4] = (uint8_t)(rec_len & 0xFF);
+    *out_hs_len = rec_len;
+    return p;
+}
+
+static int tls_parse_server_hello(const uint8_t *hs, int len, uint8_t srv_pub[32]) {
+    if (len < 38 || hs[0] != 0x02) return -1;
+    int p = 4; /* skip type + 3B len */
+    p += 2 + 32; /* legacy_version + random */
+    if (p >= len) return -2;
+    int sid_len = hs[p++];
+    p += sid_len;
+    if (p + 3 > len) return -3;
+    if (!q_tls13_is_chacha_suite(hs[p], hs[p + 1])) return -4;
+    p += 2;
+    p += 1; /* legacy_compression_method */
+    if (p + 2 > len) return -5;
+    int ext_tot = (hs[p] << 8) | hs[p + 1];
+    p += 2;
+    int ext_end = p + ext_tot;
+    if (ext_end > len) ext_end = len;
+    int got_v13 = 0, got_ks = 0;
+    while (p + 4 <= ext_end) {
+        int et = (hs[p] << 8) | hs[p + 1];
+        int el = (hs[p + 2] << 8) | hs[p + 3];
+        p += 4;
+        if (p + el > ext_end) break;
+        if (et == 0x002b && el == 2 && hs[p] == 0x03 && hs[p + 1] == 0x04) {
+            got_v13 = 1;
+        } else if (et == 0x0033 && el >= 36) {
+            int grp = (hs[p] << 8) | hs[p + 1];
+            int klen = (hs[p + 2] << 8) | hs[p + 3];
+            if (grp == 0x001d && klen == 32 && p + 4 + 32 <= ext_end) {
+                for (int i = 0; i < 32; i++) srv_pub[i] = hs[p + 4 + i];
+                got_ks = 1;
+            }
+        }
+        p += el;
+    }
+    if (!got_v13) return -6;
+    if (!got_ks) return -7;
+    return 0;
+}
+
+/* Full REAL RFC 8446 TLS 1.3 HTTPS GET over port 443! */
+static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char *path) {
+    g_tls_ok = 0;
+    g_tls_cert_bytes = 0;
+    g_tls_fin_verified = 0;
+    g_tls_dec_bytes = 0;
+    g_tls_tr_len = 0;
+    g_tls_st_len = 0;
+    g_tls_st_pos = 0;
+    g_tls_http_raw_len = 0;
+    g_http_ok = 0;
+    g_http_bytes = 0;
+    g_http_body[0] = 0;
+    tls_set_err("OK");
+
+    if (!g_nic_ready) { tls_set_err("NIC NOT READY"); return -1; }
+    if (!g_arp_resolved) {
+        if (net_resolve_arp(g_gw_ip) != 0) { tls_set_err("ARP FAILED"); return -2; }
+    }
+
+    TlsTcpConn conn;
+    for (int i = 0; i < 4; i++) conn.dst_ip[i] = dst_ip[i];
+    conn.sport = g_tcp_sport++;
+    if (g_tcp_sport > 60000) g_tcp_sport = 49152;
+    conn.dport = 443;
+    conn.seq = 0x20003000U + (uint32_t)conn.sport;
+    conn.ack = 0;
+    conn.closed = 0;
+
+    /* 1. TCP 3-way handshake to port 443 */
+    if (tcp_send_seg(conn.dst_ip, conn.sport, 443, conn.seq, 0, TCP_FLAG_SYN, 0, 0) != 0) {
+        tls_set_err("TX SYN FAILED"); return -3;
+    }
+    conn.seq++;
+    static uint8_t rx[1600];
+    int synack = 0;
+    for (int t = 0; t < 4000000; t++) {
+        int n = net_rx_frame(rx, sizeof(rx));
+        if (n < 54) continue;
+        if (rx[12] != 0x08 || rx[13] != 0x00 || rx[23] != 6) continue;
+        uint8_t ihl = (uint8_t)((rx[14] & 0x0F) * 4);
+        uint8_t *tcp = rx + 14 + ihl;
+        if (((tcp[0] << 8) | tcp[1]) == 443 && ((tcp[2] << 8) | tcp[3]) == conn.sport) {
+            uint8_t flags = tcp[13];
+            if ((flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) == (TCP_FLAG_SYN | TCP_FLAG_ACK)) {
+                conn.ack = (((uint32_t)tcp[4] << 24) | ((uint32_t)tcp[5] << 16) |
+                            ((uint32_t)tcp[6] << 8) | tcp[7]) + 1;
+                synack = 1;
+                break;
+            }
+            if (flags & TCP_FLAG_RST) { tls_set_err("TCP RST ON 443"); return -4; }
+        }
+    }
+    if (!synack) { tls_set_err("TCP 443 TIMEOUT"); return -5; }
+    tcp_send_seg(conn.dst_ip, conn.sport, 443, conn.seq, conn.ack, TCP_FLAG_ACK, 0, 0);
+
+    /* 2. Generate ephemeral X25519 keypair + send TLS 1.3 ClientHello */
+    static uint8_t cli_priv[32] __attribute__((aligned(4)));
+    static uint8_t cli_pub[32] __attribute__((aligned(4)));
+    static uint8_t srv_pub[32] __attribute__((aligned(4)));
+    static uint8_t shared[32] __attribute__((aligned(4)));
+    tls_rand32(cli_priv, 0xE255);
+    q_x25519_pubkey((long long)(uintptr_t)cli_pub, (long long)(uintptr_t)cli_priv, (long long)(uintptr_t)g_bc_ws);
+
+    static uint8_t ch_rec[512] __attribute__((aligned(4)));
+    int ch_hs_off = 0, ch_hs_len = 0;
+    int ch_tot = tls_build_client_hello(host, cli_pub, ch_rec, &ch_hs_off, &ch_hs_len);
+    tls_tr_append(ch_rec + ch_hs_off, ch_hs_len);
+
+    if (tcp_send_seg(conn.dst_ip, conn.sport, 443, conn.seq, conn.ack, TCP_FLAG_PSH | TCP_FLAG_ACK, ch_rec, (uint16_t)ch_tot) != 0) {
+        tls_set_err("TX CLIENTHELLO FAIL"); return -6;
+    }
+    conn.seq += (uint32_t)ch_tot;
+
+    /* 3. Receive ServerHello */
+    uint8_t rct = 0, hdr5[5];
+    int rlen = tls_read_record(&conn, &rct, hdr5, g_tls_rec_ct, sizeof(g_tls_rec_ct));
+    if (rlen <= 0 || rct != 0x16) { tls_set_err("NO SERVERHELLO"); return -7; }
+    int sh_rc = tls_parse_server_hello(g_tls_rec_ct, rlen, srv_pub);
+    if (sh_rc != 0) {
+        if (sh_rc == -4) tls_set_err("SUITE NOT 0x1303");
+        else if (sh_rc == -6) tls_set_err("NOT TLS 1.3");
+        else if (sh_rc == -7) tls_set_err("NO X25519 SHARE");
+        else tls_set_err("BAD SERVERHELLO");
+        return -8;
+    }
+    tls_tr_append(g_tls_rec_ct, rlen);
+
+    /* 4. Real X25519 ECDHE + RFC 8446 §7.1 Handshake Key Schedule (Qasida!) */
+    q_x25519((long long)(uintptr_t)shared, (long long)(uintptr_t)cli_priv, (long long)(uintptr_t)srv_pub, (long long)(uintptr_t)g_bc_ws);
+
+    static uint8_t zero32[32] __attribute__((aligned(4)));
+    static uint8_t empty_h[32] __attribute__((aligned(4)));
+    static uint8_t early_s[32] __attribute__((aligned(4)));
+    static uint8_t der_e[32] __attribute__((aligned(4)));
+    static uint8_t hs_s[32] __attribute__((aligned(4)));
+    static uint8_t tr_h[32] __attribute__((aligned(4)));
+    static uint8_t c_hs_s[32] __attribute__((aligned(4))), s_hs_s[32] __attribute__((aligned(4)));
+    static uint8_t c_hs_k[32] __attribute__((aligned(4))), c_hs_iv[12] __attribute__((aligned(4)));
+    static uint8_t s_hs_k[32] __attribute__((aligned(4))), s_hs_iv[12] __attribute__((aligned(4)));
+    static uint8_t l_der[8] __attribute__((aligned(4))) = "derived";
+    static uint8_t l_chs[16] __attribute__((aligned(4))) = "c hs traffic";
+    static uint8_t l_shs[16] __attribute__((aligned(4))) = "s hs traffic";
+    static uint8_t l_cap[16] __attribute__((aligned(4))) = "c ap traffic";
+    static uint8_t l_sap[16] __attribute__((aligned(4))) = "s ap traffic";
+    static uint8_t l_fin[12] __attribute__((aligned(4))) = "finished";
+
+    for (int i = 0; i < 32; i++) zero32[i] = 0;
+    q_sha256((long long)(uintptr_t)zero32, 0, (long long)(uintptr_t)empty_h, (long long)(uintptr_t)g_tls_kdf_ws);
+    tls_tr_hash(tr_h);
+
+    q_hkdf_extract((int64_t)(uintptr_t)zero32, 0, (int64_t)(uintptr_t)zero32, 32, (int64_t)(uintptr_t)early_s, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)early_s, (int64_t)(uintptr_t)l_der, 7, (int64_t)(uintptr_t)empty_h, 32, (int64_t)(uintptr_t)der_e, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_hkdf_extract((int64_t)(uintptr_t)der_e, 32, (int64_t)(uintptr_t)shared, 32, (int64_t)(uintptr_t)hs_s, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)hs_s, (int64_t)(uintptr_t)l_chs, 12, (int64_t)(uintptr_t)tr_h, 32, (int64_t)(uintptr_t)c_hs_s, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)hs_s, (int64_t)(uintptr_t)l_shs, 12, (int64_t)(uintptr_t)tr_h, 32, (int64_t)(uintptr_t)s_hs_s, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    tls_derive_key_iv(c_hs_s, c_hs_k, c_hs_iv);
+    tls_derive_key_iv(s_hs_s, s_hs_k, s_hs_iv);
+
+    /* 5. Decrypt Server Encrypted Handshake (EE, Cert, CertVerify, Finished) */
+    uint64_t s_hs_seq = 0, c_hs_seq = 0;
+    int got_srv_fin = 0;
+    static uint8_t hs_stream[16384] __attribute__((aligned(4)));
+    int hs_len = 0;
+    uint8_t nonce[12] __attribute__((aligned(4)));
+    uint8_t exp_fin[32] __attribute__((aligned(4)));
+    uint8_t fin_key[32] __attribute__((aligned(4)));
+
+    while (!got_srv_fin) {
+        rlen = tls_read_record(&conn, &rct, hdr5, g_tls_rec_ct, sizeof(g_tls_rec_ct));
+        if (rlen <= 0) { tls_set_err("HS RECORD EOF"); return -9; }
+        if (rct == 0x14) continue; /* ChangeCipherSpec (compat) */
+        if (rct == 0x15) { tls_set_err("TLS ALERT IN HS"); return -10; }
+        if (rct != 0x17 || rlen < 17) { tls_set_err("BAD ENC HS REC"); return -11; }
+        int ct_len = rlen - 16;
+        tls_make_nonce(s_hs_iv, s_hs_seq++, nonce);
+        int ok = (int)q_aead_open_big((int64_t)(uintptr_t)s_hs_k, (int64_t)(uintptr_t)nonce,
+                                      (int64_t)(uintptr_t)hdr5, 5,
+                                      (int64_t)(uintptr_t)g_tls_rec_ct, (int64_t)(uintptr_t)g_tls_rec_pt,
+                                      ct_len, (int64_t)(uintptr_t)(g_tls_rec_ct + ct_len),
+                                      (int64_t)(uintptr_t)g_tls_aead_ws);
+        if (!ok) { tls_set_err("HS AEAD DECRYPT FAIL"); return -12; }
+        /* Strip trailing 0x00 padding to find inner ContentType */
+        int end = ct_len - 1;
+        while (end >= 0 && g_tls_rec_pt[end] == 0) end--;
+        if (end < 0 || g_tls_rec_pt[end] != 0x16) { tls_set_err("BAD INNER HS CT"); return -13; }
+        for (int i = 0; i < end && hs_len < (int)sizeof(hs_stream); i++) {
+            hs_stream[hs_len++] = g_tls_rec_pt[i];
+        }
+        /* Parse complete handshake messages inside hs_stream */
+        int hp = 0;
+        while (hp + 4 <= hs_len) {
+            int mt = hs_stream[hp];
+            int ml = (hs_stream[hp + 1] << 16) | (hs_stream[hp + 2] << 8) | hs_stream[hp + 3];
+            if (hp + 4 + ml > hs_len) break;
+            if (mt == 11) { /* Certificate */
+                g_tls_cert_bytes = ml;
+                tls_tr_append(hs_stream + hp, 4 + ml);
+            } else if (mt == 20 && ml == 32) { /* Server Finished! */
+                tls_tr_hash(tr_h); /* transcript UP TO CertificateVerify */
+                q_tls13_expand_label((int64_t)(uintptr_t)s_hs_s, (int64_t)(uintptr_t)l_fin, 8,
+                                     (int64_t)(uintptr_t)zero32, 0, (int64_t)(uintptr_t)fin_key, 32,
+                                     (int64_t)(uintptr_t)g_tls_kdf_ws);
+                q_hmac_sha256((int64_t)(uintptr_t)fin_key, 32, (int64_t)(uintptr_t)tr_h, 32,
+                              (int64_t)(uintptr_t)exp_fin, (int64_t)(uintptr_t)g_tls_kdf_ws);
+                int match = 1;
+                for (int i = 0; i < 32; i++) if (exp_fin[i] != hs_stream[hp + 4 + i]) match = 0;
+                if (!match) { tls_set_err("SRV FINISHED MAC FAIL"); return -14; }
+                g_tls_fin_verified = 1;
+                tls_tr_append(hs_stream + hp, 4 + ml);
+                got_srv_fin = 1;
+            } else {
+                tls_tr_append(hs_stream + hp, 4 + ml);
+            }
+            hp += 4 + ml;
+        }
+        /* Compact consumed handshake bytes */
+        if (hp > 0) {
+            int rem = hs_len - hp;
+            for (int i = 0; i < rem; i++) hs_stream[i] = hs_stream[hp + i];
+            hs_len = rem;
+        }
+    }
+
+    /* 6. Derive Master Secret + Application Traffic Keys + Send Client Finished! */
+    static uint8_t der_hs[32] __attribute__((aligned(4))), master_s[32] __attribute__((aligned(4)));
+    static uint8_t c_ap_s[32] __attribute__((aligned(4))), s_ap_s[32] __attribute__((aligned(4)));
+    static uint8_t c_ap_k[32] __attribute__((aligned(4))), c_ap_iv[12] __attribute__((aligned(4)));
+    static uint8_t s_ap_k[32] __attribute__((aligned(4))), s_ap_iv[12] __attribute__((aligned(4)));
+    static uint8_t c_fin_msg[36] __attribute__((aligned(4)));
+
+    tls_tr_hash(tr_h); /* transcript thru Server Finished */
+    q_tls13_expand_label((int64_t)(uintptr_t)hs_s, (int64_t)(uintptr_t)l_der, 7, (int64_t)(uintptr_t)empty_h, 32, (int64_t)(uintptr_t)der_hs, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_hkdf_extract((int64_t)(uintptr_t)der_hs, 32, (int64_t)(uintptr_t)zero32, 32, (int64_t)(uintptr_t)master_s, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)master_s, (int64_t)(uintptr_t)l_cap, 12, (int64_t)(uintptr_t)tr_h, 32, (int64_t)(uintptr_t)c_ap_s, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_tls13_expand_label((int64_t)(uintptr_t)master_s, (int64_t)(uintptr_t)l_sap, 12, (int64_t)(uintptr_t)tr_h, 32, (int64_t)(uintptr_t)s_ap_s, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    tls_derive_key_iv(c_ap_s, c_ap_k, c_ap_iv);
+    tls_derive_key_iv(s_ap_s, s_ap_k, s_ap_iv);
+
+    c_fin_msg[0] = 20; c_fin_msg[1] = 0; c_fin_msg[2] = 0; c_fin_msg[3] = 32;
+    q_tls13_expand_label((int64_t)(uintptr_t)c_hs_s, (int64_t)(uintptr_t)l_fin, 8, (int64_t)(uintptr_t)zero32, 0, (int64_t)(uintptr_t)fin_key, 32, (int64_t)(uintptr_t)g_tls_kdf_ws);
+    q_hmac_sha256((int64_t)(uintptr_t)fin_key, 32, (int64_t)(uintptr_t)tr_h, 32, (int64_t)(uintptr_t)(c_fin_msg + 4), (int64_t)(uintptr_t)g_tls_kdf_ws);
+    if (tls_send_encrypted(&conn, c_hs_k, c_hs_iv, &c_hs_seq, c_fin_msg, 36, 0x16) != 0) {
+        tls_set_err("TX CLI FIN FAIL"); return -15;
+    }
+
+    /* 7. Send REAL Encrypted HTTP/1.1 GET over TLS 1.3! */
+    uint64_t c_ap_seq = 0, s_ap_seq = 0;
+    char req[256];
+    int rp = 0;
+    const char *p1 = "GET "; while (*p1) req[rp++] = *p1++;
+    while (*path && rp < 100) req[rp++] = *path++;
+    const char *p2 = " HTTP/1.1\r\nHost: "; while (*p2) req[rp++] = *p2++;
+    for (int i = 0; host[i] && rp < 190; i++) req[rp++] = host[i];
+    const char *p3 = "\r\nUser-Agent: MOON-OS/33\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+    while (*p3 && rp < 254) req[rp++] = *p3++;
+    req[rp] = 0;
+    if (tls_send_encrypted(&conn, c_ap_k, c_ap_iv, &c_ap_seq, (const uint8_t *)req, rp, 0x17) != 0) {
+        tls_set_err("TX HTTPS GET FAIL"); return -16;
+    }
+
+    /* 8. Receive & Decrypt Server ApplicationData Records (skip post-HS NewSessionTickets!) */
+    g_tls_http_raw_len = 0;
+    for (int recs = 0; recs < 12; recs++) {
+        rlen = tls_read_record(&conn, &rct, hdr5, g_tls_rec_ct, sizeof(g_tls_rec_ct));
+        if (rlen <= 0) break;
+        if (rct == 0x15) break;
+        if (rct != 0x17 || rlen < 17) continue;
+        int ct_len = rlen - 16;
+        tls_make_nonce(s_ap_iv, s_ap_seq++, nonce);
+        int ok = (int)q_aead_open_big((int64_t)(uintptr_t)s_ap_k, (int64_t)(uintptr_t)nonce,
+                                      (int64_t)(uintptr_t)hdr5, 5,
+                                      (int64_t)(uintptr_t)g_tls_rec_ct, (int64_t)(uintptr_t)g_tls_rec_pt,
+                                      ct_len, (int64_t)(uintptr_t)(g_tls_rec_ct + ct_len),
+                                      (int64_t)(uintptr_t)g_tls_aead_ws);
+        if (!ok) { tls_set_err("AP AEAD DECRYPT FAIL"); break; }
+        int end = ct_len - 1;
+        while (end >= 0 && g_tls_rec_pt[end] == 0) end--;
+        if (end < 0) continue;
+        uint8_t ict = g_tls_rec_pt[end];
+        if (ict == 0x16) continue; /* skip NewSessionTicket */
+        if (ict == 0x15) break;    /* close_notify alert */
+        if (ict == 0x17) {
+            for (int i = 0; i < end && g_tls_http_raw_len + 1 < (int)sizeof(g_tls_http_raw); i++) {
+                g_tls_http_raw[g_tls_http_raw_len++] = g_tls_rec_pt[i];
+            }
+            if (g_tls_http_raw_len >= 6000) break;
+        }
+    }
+    g_tls_http_raw[g_tls_http_raw_len] = 0;
+    g_tls_dec_bytes = g_tls_http_raw_len;
+    if (g_tls_http_raw_len <= 0) {
+        tls_set_err("NO HTTPS APP DATA");
+        return -17;
+    }
+
+    /* 9. Populate Browser window from REAL decrypted HTTPS plaintext! */
+    const char *raw = (const char *)g_tls_http_raw;
+    int sp = 0;
+    for (int i = 0; i < g_tls_http_raw_len && raw[i] != '\r' && raw[i] != '\n' && sp < 46; i++) {
+        g_http_status[sp++] = raw[i];
+    }
+    g_http_status[sp] = 0;
+    g_http_code = 0;
+    g_http_location[0] = 0;
+    g_http_ctype[0] = 0;
+    g_http_server[0] = 0;
+    for (int i = 0; i + 4 < sp; i++) {
+        if (g_http_status[i] == ' ') {
+            g_http_code = (int)q_http_parse_status(
+                (unsigned char)g_http_status[i + 1],
+                (unsigned char)g_http_status[i + 2],
+                (unsigned char)g_http_status[i + 3]);
+            break;
+        }
+    }
+    for (int i = 0; i + 3 < g_tls_http_raw_len; i++) {
+        if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n') break;
+        if (i > 0 && raw[i - 1] != '\n') continue;
+        if (http_hdr_match(raw + i, g_tls_http_raw_len - i, "Location:"))
+            http_hdr_copy(raw + i + 9, g_tls_http_raw_len - i - 9, g_http_location, sizeof(g_http_location));
+        else if (http_hdr_match(raw + i, g_tls_http_raw_len - i, "Content-Type:"))
+            http_hdr_copy(raw + i + 13, g_tls_http_raw_len - i - 13, g_http_ctype, sizeof(g_http_ctype));
+        else if (http_hdr_match(raw + i, g_tls_http_raw_len - i, "Server:"))
+            http_hdr_copy(raw + i + 7, g_tls_http_raw_len - i - 7, g_http_server, sizeof(g_http_server));
+    }
+    http_strip_html(raw, g_tls_http_raw_len, g_http_body, sizeof(g_http_body));
+    if (!g_http_body[0] || q_http_is_redirect(g_http_code)) {
+        int bp = 0;
+        const char *hdr = "[TLS 1.3 DECRYPTED HEADERS]\n";
+        while (*hdr && bp < 960) g_http_body[bp++] = *hdr++;
+        if (g_http_location[0]) {
+            const char *l = "Location: "; while (*l && bp < 960) g_http_body[bp++] = *l++;
+            for (int k = 0; g_http_location[k] && bp < 960; k++) g_http_body[bp++] = g_http_location[k];
+            if (bp < 960) g_http_body[bp++] = '\n';
+        }
+        if (g_http_ctype[0]) {
+            const char *l = "Type: "; while (*l && bp < 960) g_http_body[bp++] = *l++;
+            for (int k = 0; g_http_ctype[k] && bp < 960; k++) g_http_body[bp++] = g_http_ctype[k];
+            if (bp < 960) g_http_body[bp++] = '\n';
+        }
+        if (g_http_server[0]) {
+            const char *l = "Server: "; while (*l && bp < 960) g_http_body[bp++] = *l++;
+            for (int k = 0; g_http_server[k] && bp < 960; k++) g_http_body[bp++] = g_http_server[k];
+            if (bp < 960) g_http_body[bp++] = '\n';
+        }
+        g_http_body[bp] = 0;
+    }
+    g_http_bytes = g_tls_http_raw_len;
+    g_http_ok = 1;
+    g_tls_ok = 1;
+    return g_tls_http_raw_len;
+}
+
+#endif

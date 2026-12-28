@@ -338,6 +338,40 @@ fn q_aead_open(key32: int, nonce12: int, aad: int, aad_len: int, ct: int, pt: in
   return 1;
 }
 
+// Large-record AEAD for RFC 8446 TLS 1.3 (up to 16640B ciphertext; ws >= 18432 bytes):
+//   0..191: chacha/poly scratch
+//   192..255: poly_key (64B)
+//   256..271: computed tag (16B)
+//   512..18431: auth_buf (AAD + pad + CT + pad + 16B lengths)
+fn q_aead_seal_big(key32: int, nonce12: int, aad: int, aad_len: int, pt: int, ct: int, pt_len: int, tag16: int, ws: int) {
+  let pkey = ws + 192;
+  let abuf = ws + 512;
+  q_chacha20_block(key32, 0, nonce12, pkey, ws);
+  q_chacha20_xor(key32, 1, nonce12, pt, ct, pt_len, ws);
+  let alen = q_aead_build_auth(aad, aad_len, ct, pt_len, abuf);
+  q_poly1305_mac(pkey, abuf, alen, tag16, ws);
+}
+
+fn q_aead_open_big(key32: int, nonce12: int, aad: int, aad_len: int, ct: int, pt: int, ct_len: int, tag16: int, ws: int) -> int {
+  let pkey = ws + 192;
+  let ctag = ws + 256;
+  let abuf = ws + 512;
+  q_chacha20_block(key32, 0, nonce12, pkey, ws);
+  let alen = q_aead_build_auth(aad, aad_len, ct, ct_len, abuf);
+  q_poly1305_mac(pkey, abuf, alen, ctag, ws);
+  let mut diff = 0;
+  let mut i = 0;
+  while i < 16 {
+    diff = diff | (bc_getb(tag16, i) ^ bc_getb(ctag, i));
+    i = i + 1;
+  }
+  if diff != 0 {
+    return 0;
+  }
+  q_chacha20_xor(key32, 1, nonce12, ct, pt, ct_len, ws);
+  return 1;
+}
+
 // ---- X25519 (RFC 7748) — 16 x 16-bit TweetNaCl-style field elements ----
 // Each field element = 16 x int64 stored at addr (16 * 8 = 128 bytes).
 fn fe_get(addr: int, i: int) -> int {

@@ -1504,6 +1504,8 @@ static void hkdf_tls13_selftest(void) {
     serial_puts(g_tls13_kdf_pass ? "TLS13_KDF=PASS\n" : "TLS13_KDF=FAIL\n");
 }
 
+#include "tls13.h"
+
 static void exec_cmd(const char *line) {
     char pfx[64];
     fs_build_pwd(g_cwd, pfx, sizeof(pfx));
@@ -1538,11 +1540,11 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v32 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("MOON-OS v33 x86_64 UEFI | Qasida 2.4.0", 5);
         term_push("14 Freestanding Qasida modules | 300 Apps", 2);
-        term_push("HKDF-SHA256 (RFC5869) + TLS1.3 KDF (RFC8446)", 2);
-        term_push("HTTP Redirect/Header Parser + 128L Scrollback", 2);
-        term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/HTTP", 2);
+        term_push("REAL TLS 1.3 Client (0x1303 X25519+ChaCha20)", 2);
+        term_push("HTTPS <host> | HTTP Redirects | 128L Scroll", 2);
+        term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/TLS", 2);
     } else if (kstrcasecmp(cmd, "TLS13") == 0 || kstrcasecmp(cmd, "HKDF") == 0) {
         hkdf_tls13_selftest();
         term_push(g_hkdf_pass ? "RFC 5869 HKDF-SHA256 (A.1): PASS" : "RFC 5869 HKDF-SHA256: FAIL", g_hkdf_pass ? 2 : 3);
@@ -2422,7 +2424,47 @@ static void exec_cmd(const char *line) {
     } else if (kstrcasecmp(cmd, "BROWSE") == 0) {
         wm_open(WIN_BROWSER);
         term_push("Opened Browser (net:/ untrusted border)", 5);
+    } else if (kstrcasecmp(cmd, "HTTPS") == 0) {
+        const char *host = arg1[0] ? arg1 : "example.com";
+        const char *path = (rest[0] == '/') ? rest : "/";
+        uint8_t ip[4] = {0, 0, 0, 0};
+        uint32_t ttl = 0; int cached = 0;
+        int dr = dns_resolve(host, ip, &ttl, &cached);
+        if (dr != 0) {
+            kstrcpy(out, "HTTPS DNS FAIL: ", sizeof(out)); kstrcat(out, host, sizeof(out));
+            term_push(out, 3);
+            return;
+        }
+        kstrcpy(out, "DNS ", sizeof(out)); kstrcat(out, host, sizeof(out));
+        kstrcat(out, " -> ", sizeof(out));
+        kutoa(ip[0], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+        kutoa(ip[1], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+        kutoa(ip[2], num, 10); kstrcat(out, num, sizeof(out)); kstrcat(out, ".", sizeof(out));
+        kutoa(ip[3], num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, ":443", sizeof(out));
+        term_push(out, 4);
+
+        kstrcpy(g_http_url, "https://", sizeof(g_http_url));
+        kstrcat(g_http_url, host, sizeof(g_http_url));
+        kstrcat(g_http_url, path, sizeof(g_http_url));
+        int rc = tls13_https_get(ip, host, path);
+        if (rc > 0) {
+            kstrcpy(out, "TLS13_HS=OK 0x1303 FIN=", sizeof(out));
+            kstrcat(out, g_tls_fin_verified ? "OK" : "NO", sizeof(out));
+            kstrcat(out, " CERT=", sizeof(out)); kutoa((uint64_t)g_tls_cert_bytes, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, "B DEC=", sizeof(out)); kutoa((uint64_t)rc, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, "B", sizeof(out));
+            term_push(out, 2);
+            term_push("TLS13_CA=UNVERIFIED (X.509 CA pending)", 5);
+            wm_open(WIN_BROWSER);
+        } else {
+            kstrcpy(out, "TLS13_FAIL rc=", sizeof(out));
+            kitoa(rc, num); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " ", sizeof(out)); kstrcat(out, g_tls_last_err, sizeof(out));
+            term_push(out, 3);
+        }
     } else if (kstrcasecmp(cmd, "GET") == 0) {
+        g_tls_ok = 0;
         uint8_t ip[4] = {10, 0, 2, 2};
         uint16_t port = 8080;
         const char *path = "/";
@@ -3558,8 +3600,8 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
     int sweep = (int)((g_pit_ticks * 2ULL) % (uint64_t)(bw > 40 ? bw - 36 : 40));
     bb_rect(x + 8 + sweep, y + 26, 28, 2, g_http_ok ? 0x3FB950 : 0xF97316);
 
-    /* Clickable quick-link bookmark pills: [Home] [Crypto] [ex.com] [yt.com] */
-    const char *bmk[4] = { "Home", "Crypto", "ex.com", "yt.com" };
+    /* Clickable quick-link bookmark pills: [Home] [TLS:ex] [ex.com] [TLS:yt] */
+    const char *bmk[4] = { "Home", "TLS:ex", "ex.com", "TLS:yt" };
     int bkw = (bw - 34) / 4;
     for (int bi = 0; bi < 4; bi++) {
         int bkx = x + 8 + bi * (bkw + 6);
@@ -3570,9 +3612,14 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
         bb_text(bkx + (bkw - lw) / 2, y + 37, bmk[bi], hov ? 0xFFFFFF : 0xFDBA74, 1, 0);
     }
 
-    /* Qubes-style Untrusted Compartment warning banner */
-    bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x431407, 255);
-    bb_text(x + 14, y + 59, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
+    /* Security compartment banner: emerald for real TLS 1.3, orange for plaintext HTTP */
+    if (g_tls_ok) {
+        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x064E3B, 255);
+        bb_text(x + 14, y + 59, "TLS 1.3 0x1303 | CA: UNVERIFIED (Qasida)", 0x6EE7B7, 1, (bw - 28) / 8);
+    } else {
+        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x431407, 255);
+        bb_text(x + 14, y + 59, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
+    }
 
     /* Status line + subtle pill tags */
     bb_text(x + 12, y + 78, g_http_status, g_http_ok ? 0x3FB950 : 0xFDBA74, 1, (bw - 24) / 8);
@@ -4140,7 +4187,8 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v32)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v33)",      "ABOUT",           1, -1 },
+        { "HTTPS    (TLS 1.3 example)",  "HTTPS example.com /", 1, -1 },
         { "TLS13    (HKDF-SHA256 Test)", "TLS13",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
         { "TILE     (Smart Tile All)",   "TILE",            1, -1 },
@@ -4696,7 +4744,7 @@ static void handle_mouse_click(int x, int y) {
                 g_notes_focus = 1; g_dirty = 1; return;
             }
         }
-        /* Interactive Browser quick-link bookmark pills: [Home] [Crypto] [ex.com] [yt.com] */
+        /* Interactive Browser quick-link bookmark pills: [Home] [TLS:ex] [ex.com] [TLS:yt] */
         if (id == WIN_BROWSER) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2;
             int bkw = (bw - 34) / 4;
@@ -4704,19 +4752,17 @@ static void handle_mouse_click(int x, int y) {
                 int bkx = bx + 8 + bi * (bkw + 6);
                 if (q_hit_rect(x, y, bkx, by + 32, bkw, 18)) {
                     if (bi == 0) {
+                        g_tls_ok = 0;
                         kstrcpy(g_http_url, "about:home", sizeof(g_http_url));
                         kstrcpy(g_http_status, "LOCAL BUILT-IN PAGE (OFFLINE)", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "MOON-OS v32 Web Compartment\n- 14 Qasida modules | 300 apps\n- Real RFC 5869 HKDF-SHA256 + TLS1.3 KDF\n- Live DNS (UDP 53) + TCP/HTTP Redirects\n- Click [ex.com] or [yt.com] above!", sizeof(g_http_body));
+                        kstrcpy(g_http_body, "MOON-OS v33 TLS 1.3 Web Compartment\n- 14 Qasida modules | 300 apps\n- Real RFC 8446 TLS 1.3 (0x1303)\n  X25519 + HKDF-SHA256 + ChaCha20\n- Click [TLS:ex] or [TLS:yt] above!", sizeof(g_http_body));
                         g_http_ok = 1;
                     } else if (bi == 1) {
-                        kstrcpy(g_http_url, "about:crypto", sizeof(g_http_url));
-                        kstrcpy(g_http_status, "TRUSTED VAULT SUMMARY", sizeof(g_http_status));
-                        kstrcpy(g_http_body, "Qasida 2.4.0 Freestanding Crypto:\n- X25519 (RFC 7748)   : PASS\n- ChaCha20-Poly1305   : PASS\n- Noise XX + BLAKE2s  : PASS\n- SHA-256 + SHA-512   : PASS\n- Ed25519 (RFC 8032)  : PASS\n- HKDF + TLS1.3 KDF   : PASS", sizeof(g_http_body));
-                        g_http_ok = 1;
+                        exec_cmd("HTTPS example.com /");
                     } else if (bi == 2) {
                         exec_cmd("GET example.com 80 /");
                     } else {
-                        exec_cmd("GET youtube.com 80 /");
+                        exec_cmd("HTTPS youtube.com /");
                     }
                     g_dirty = 1;
                     return;
