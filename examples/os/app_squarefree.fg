@@ -1,0 +1,21 @@
+fn squarefree(n: int) -> int {
+    let mut rest: int = n;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            rest = rest / p;
+            if rest % p == 0 {
+                return 0;
+            }
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn main() {
+    println(squarefree(1));
+    println(squarefree(6));
+    println(squarefree(12));
+    println(squarefree(30));
+}

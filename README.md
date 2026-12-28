@@ -30,7 +30,7 @@ flowchart TD
     FS["Filesystem — VFS in RAM, FS v1, FS v2 + delete"]
     SCHED["Processes + preemptive scheduler + idle task"]
     NET["Networking — loopback, SLIP over UART"]
-    APPS["Apps — Finder, Terminal, shell REPL, ANSI GUI, 400 native apps"]
+    APPS["Apps — Finder, Terminal, shell REPL, ANSI GUI, 410 native apps"]
     CPU --> HAL --> DRV --> ALLOC --> FS --> SCHED --> NET --> APPS
 ```
 
@@ -40,19 +40,19 @@ The language is the foundation: Qasida's freestanding mode (`--freestanding`), r
 
 ## Contents
 
-Counted from this tree, 27 Dec 2026 (re-verified for this README):
+Counted from this tree, 28 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 525 `.fg` files — 27,510 lines |
+| Qasida sources | 535 `.fg` files — 27,781 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
-| App sources | 400 `app_*.fg` — 9,422 lines |
+| App sources | 410 `app_*.fg` — 9,693 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
-| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 36 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–27 Dec 2026) |
+| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 37 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–28 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 27,510 lines); the 400 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 27,781 lines); the 410 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -63,11 +63,11 @@ The kernels dominate the tree (18,088 of 27,510 lines); the 400 app sources are 
 | Unified kernel | All Phase F subsystems in one kernel, one memory map; idle task integrated 13 Nov 2026 |
 | Desktop | Interactive desktop (pointer, drag, close, live clock), Finder, Terminal — SOC2-only tests, currently skipped (see below) |
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
-| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–27 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
+| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–28 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 360 apps in 36 days
+### Daily app batches — 370 apps in 37 days
 
-Three hundred and sixty of the 400 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–27 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+Three hundred and seventy of the 410 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–28 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -107,6 +107,7 @@ Three hundred and sixty of the 400 app sources landed 13–20 Nov, 28 Nov–6 De
 | 25 Dec | lucas, mersenne, fermat, derangement, partition, stirling2, eulerian, stern, hyperfactorial, octahedral |
 | 26 Dec | recaman, aliquot, centeredtriangular, icosahedral, dodecahedral, cuboctahedral, truncatedoctahedral, stellaoctangula, eulerzigzag, primepi |
 | 27 Dec | mobius, liouville, primeomega, bigomega, sopfr, radical, jordantotient, dedekindpsi, divisorcount, divisorsum |
+| 28 Dec | carmichael, squarefree, largestprimefactor, smallestprimefactor, nextprime, prevprime, divisorsumsq, divisorproduct, isabundant, isperfect |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -180,6 +181,8 @@ Fresh full standalone run, 26 Dec 2026 (same runner, `blackmoon-iso/os-20261226/
 
 Fresh full standalone run, 27 Dec 2026 (same runner, `blackmoon-iso/os-20261227/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 36.3 s** — the kernel suite is unchanged-green after the 27 Dec app batch. The 27 Dec batch itself is covered by its own test, `tests/test_daily_20261227_os.py` — **40 checks, 0 failures, both compilers** (mobius, liouville, primeomega, bigomega, sopfr, radical, jordantotient, dedekindpsi, divisorcount, divisorsum).
 
+Fresh full standalone run, 28 Dec 2026 (same runner, `blackmoon-iso/os-20261228/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 205.3 s** — the kernel suite is unchanged-green after the 28 Dec app batch. The 28 Dec batch itself is covered by its own test, `tests/test_daily_20261228_os.py` — **40 checks, 0 failures, both compilers** (carmichael, squarefree, largestprimefactor, smallestprimefactor, nextprime, prevprime, divisorsumsq, divisorproduct, isabundant, isperfect).
+
 ## Reproduce
 
 Prerequisites: Python 3.10+ and the Qasida compiler.
@@ -229,8 +232,8 @@ No RED-MOON- paths are hard-coded anywhere in this repo.
 ## Layout
 
 ```text
-examples/os/     515 .fg kernel/app sources
-tests/           127 test_kernel_*.py + 33 daily app-batch tests (resolve qasida from PATH)
+examples/os/     535 .fg kernel/app sources
+tests/           127 test_kernel_*.py + 37 daily app-batch tests (resolve qasida from PATH)
 tools/           model.py (vendored big32 model), rebase_soc2.py (vendored)
 docs/            FREESTANDING.md (freestanding-mode reference)
                  PROGRESS.md (phase log, kept with history)

@@ -1,0 +1,21 @@
+fn isabundant(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    if total > 2 * n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isabundant(12));
+    println(isabundant(28));
+    println(isabundant(6));
+    println(isabundant(18));
+}

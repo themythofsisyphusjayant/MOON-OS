@@ -1,0 +1,23 @@
+fn largestprimefactor(n: int) -> int {
+    let mut rest: int = n;
+    let mut best: int = 1;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            best = p;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        best = rest;
+    }
+    return best;
+}
+
+fn main() {
+    println(largestprimefactor(1));
+    println(largestprimefactor(12));
+    println(largestprimefactor(100));
+    println(largestprimefactor(97));
+}

@@ -1,0 +1,28 @@
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn nextprime(n: int) -> int {
+    let mut c: int = n + 1;
+    while isprime(c) == 0 {
+        c = c + 1;
+    }
+    return c;
+}
+
+fn main() {
+    println(nextprime(1));
+    println(nextprime(10));
+    println(nextprime(11));
+    println(nextprime(100));
+}

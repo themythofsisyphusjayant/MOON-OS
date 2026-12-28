@@ -1,0 +1,18 @@
+fn divisorsumsq(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total + d * d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(divisorsumsq(1));
+    println(divisorsumsq(6));
+    println(divisorsumsq(12));
+    println(divisorsumsq(10));
+}

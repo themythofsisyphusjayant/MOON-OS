@@ -1,0 +1,18 @@
+fn divisorproduct(n: int) -> int {
+    let mut total: int = 1;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total * d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn main() {
+    println(divisorproduct(1));
+    println(divisorproduct(6));
+    println(divisorproduct(12));
+    println(divisorproduct(7));
+}

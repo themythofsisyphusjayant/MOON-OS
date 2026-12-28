@@ -1,0 +1,70 @@
+fn gcd(a: int, b: int) -> int {
+    let mut x: int = a;
+    let mut y: int = b;
+    while y != 0 {
+        let t: int = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+fn lcm(a: int, b: int) -> int {
+    return a / gcd(a, b) * b;
+}
+
+fn carmichael(n: int) -> int {
+    if n == 1 {
+        return 1;
+    }
+    let mut rest: int = n;
+    let mut result: int = 1;
+    let mut p: int = 2;
+    while p * p <= rest {
+        if rest % p == 0 {
+            let mut exp: int = 0;
+            while rest % p == 0 {
+                exp = exp + 1;
+                rest = rest / p;
+            }
+            let mut lam: int = 1;
+            if p == 2 {
+                if exp == 2 {
+                    lam = 2;
+                }
+                if exp >= 3 {
+                    let mut i: int = 0;
+                    while i < exp - 2 {
+                        lam = lam * 2;
+                        i = i + 1;
+                    }
+                }
+            }
+            if p != 2 {
+                lam = p - 1;
+                let mut i: int = 1;
+                while i < exp {
+                    lam = lam * p;
+                    i = i + 1;
+                }
+            }
+            result = lcm(result, lam);
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        let mut lam: int = rest - 1;
+        if rest == 2 {
+            lam = 1;
+        }
+        result = lcm(result, lam);
+    }
+    return result;
+}
+
+fn main() {
+    println(carmichael(1));
+    println(carmichael(8));
+    println(carmichael(15));
+    println(carmichael(100));
+}
