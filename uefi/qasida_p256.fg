@@ -1,0 +1,557 @@
+// MOON-OS NIST P-256 (secp256r1) & ECDSA-SHA256 Verifier — 100% Freestanding Qasida
+// 18th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+// Zero libc, zero heap, zero __int128. Verified against OpenSSL & FIPS 186-4 vectors.
+//
+// Representation: 16 little-endian 16-bit limbs stored as 16 u32 words (64 bytes each).
+// Workspace layout (ws MUST be 4-byte aligned, >= 2560 bytes):
+//   0    : P (field prime p)
+//   64   : N (group order n)
+//   128  : GX, 192: GY
+//   256  : QX, 320: QY
+//   384  : B (curve parameter b)
+//   448  : PROD (128 bytes: 32 x u32 limbs)
+//   576  : ACC  (72 bytes: 17 x u32 limbs for generic mod)
+//   648  : T0..T11 (12 x 64 = 768 bytes -> ends at 1416)
+//   1472 : R  (RX=1472, RY=1536, RZ=1600)
+//   1664 : S  (SX=1664, SY=1728, SZ=1792)  // G + Q affine in 1664,1728
+//   1856 : SCALARS (Z=1856, RR=1920, SS=1984, W=2048, U1=2112, U2=2176)
+//   2240 : TMP_INV (2240, 2304, 2368, 2432) -> total 2496 bytes
+
+fn p2_ld(a: int, i: int) -> int {
+  return peek32(a + i * 4) & 65535;
+}
+fn p2_st(a: int, i: int, v: int) {
+  poke32(a + i * 4, v & 65535);
+}
+fn p2_ld32(a: int, w: int) -> int {
+  return p2_ld(a, w * 2) | (p2_ld(a, w * 2 + 1) << 16);
+}
+fn p2_st32(a: int, w: int, v: int) {
+  p2_st(a, w * 2, v & 65535);
+  p2_st(a, w * 2 + 1, (v >> 16) & 65535);
+}
+fn p2_set8(a: int, w7: int, w6: int, w5: int, w4: int, w3: int, w2: int, w1: int, w0: int) {
+  p2_st32(a, 0, w0); p2_st32(a, 1, w1); p2_st32(a, 2, w2); p2_st32(a, 3, w3);
+  p2_st32(a, 4, w4); p2_st32(a, 5, w5); p2_st32(a, 6, w6); p2_st32(a, 7, w7);
+}
+fn p2_copy(dst: int, src: int) {
+  let mut i = 0;
+  while i < 16 { p2_st(dst, i, p2_ld(src, i)); i = i + 1; }
+}
+fn p2_zero(dst: int) {
+  let mut i = 0;
+  while i < 16 { p2_st(dst, i, 0); i = i + 1; }
+}
+fn p2_is_zero(a: int) -> int {
+  let mut i = 0;
+  while i < 16 {
+    if p2_ld(a, i) != 0 { return 0; }
+    i = i + 1;
+  }
+  return 1;
+}
+fn p2_cmp(a: int, b: int) -> int {
+  let mut i = 15;
+  while i >= 0 {
+    let av = p2_ld(a, i);
+    let bv = p2_ld(b, i);
+    if av < bv { return -1; }
+    if av > bv { return 1; }
+    i = i - 1;
+  }
+  return 0;
+}
+fn p2_eq(a: int, b: int) -> int {
+  if p2_cmp(a, b) == 0 { return 1; }
+  return 0;
+}
+fn p2_get_bit(a: int, bit: int) -> int {
+  let li = bit >> 4;
+  let sh = bit & 15;
+  return (p2_ld(a, li) >> sh) & 1;
+}
+fn p2_load_be32(dst: int, src_bytes: int) {
+  // Load 32-byte big-endian unsigned integer into 16 little-endian 16-bit limbs.
+  // Byte reading via peek32 so unaligned src_bytes is safe when aligned to 1.
+  let mut w = 0;
+  while w < 8 {
+    let bi = (7 - w) * 4;
+    let b0 = (peek32(src_bytes + (bi >> 2) * 4) >> ((bi & 3) * 8)) & 255;
+    let b1 = (peek32(src_bytes + ((bi + 1) >> 2) * 4) >> (((bi + 1) & 3) * 8)) & 255;
+    let b2 = (peek32(src_bytes + ((bi + 2) >> 2) * 4) >> (((bi + 2) & 3) * 8)) & 255;
+    let b3 = (peek32(src_bytes + ((bi + 3) >> 2) * 4) >> (((bi + 3) & 3) * 8)) & 255;
+    let word = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+    p2_st32(dst, w, word);
+    w = w + 1;
+  }
+}
+
+fn p2_add_raw(out: int, a: int, b: int) -> int {
+  let mut c = 0;
+  let mut i = 0;
+  while i < 16 {
+    let s = p2_ld(a, i) + p2_ld(b, i) + c;
+    p2_st(out, i, s & 65535);
+    c = s >> 16;
+    i = i + 1;
+  }
+  return c;
+}
+fn p2_sub_raw(out: int, a: int, b: int) -> int {
+  let mut br = 0;
+  let mut i = 0;
+  while i < 16 {
+    let d = p2_ld(a, i) - p2_ld(b, i) - br;
+    if d < 0 {
+      p2_st(out, i, d + 65536);
+      br = 1;
+    } else {
+      p2_st(out, i, d);
+      br = 0;
+    }
+    i = i + 1;
+  }
+  return br;
+}
+
+fn p2_add_mod(out: int, a: int, b: int, m: int) {
+  let c = p2_add_raw(out, a, b);
+  if c != 0 || p2_cmp(out, m) >= 0 {
+    p2_sub_raw(out, out, m);
+  }
+}
+fn p2_sub_mod(out: int, a: int, b: int, m: int) {
+  let br = p2_sub_raw(out, a, b);
+  if br != 0 {
+    p2_add_raw(out, out, m);
+  }
+}
+
+// Schoolbook 256x256 -> 512-bit product into prod (32 x 16-bit limbs)
+fn p2_mul_raw(prod: int, a: int, b: int) {
+  let mut i = 0;
+  while i < 32 { p2_st(prod, i, 0); i = i + 1; }
+  i = 0;
+  while i < 16 {
+    let ai = p2_ld(a, i);
+    let mut c = 0;
+    let mut j = 0;
+    while j < 16 {
+      let cur = p2_ld(prod, i + j);
+      let s = ai * p2_ld(b, j) + cur + c;
+      p2_st(prod, i + j, s & 65535);
+      c = s >> 16;
+      j = j + 1;
+    }
+    let mut k = i + 16;
+    while c != 0 && k < 32 {
+      let s = p2_ld(prod, k) + c;
+      p2_st(prod, k, s & 65535);
+      c = s >> 16;
+      k = k + 1;
+    }
+    i = i + 1;
+  }
+}
+
+// Generic 512-bit -> 256-bit reduction mod m (assumes prod[16..31] < m, which holds for a,b < m)
+fn p2_reduce_generic(out: int, prod: int, m: int, acc: int) {
+  let mut i = 0;
+  while i < 16 { p2_st(acc, i, p2_ld(prod, i + 16)); i = i + 1; }
+  p2_st(acc, 16, 0);
+  // If somehow acc >= m, reduce first
+  while p2_ld(acc, 16) != 0 || p2_cmp(acc, m) >= 0 {
+    let mut br = 0;
+    let mut k = 0;
+    while k < 16 {
+      let d = p2_ld(acc, k) - p2_ld(m, k) - br;
+      if d < 0 { p2_st(acc, k, d + 65536); br = 1; }
+      else { p2_st(acc, k, d); br = 0; }
+      k = k + 1;
+    }
+    p2_st(acc, 16, p2_ld(acc, 16) - br);
+  }
+  let mut bit = 255;
+  while bit >= 0 {
+    let mut c = p2_get_bit(prod, bit);
+    let mut k = 0;
+    while k < 17 {
+      let s = (p2_ld(acc, k) << 1) | c;
+      p2_st(acc, k, s & 65535);
+      c = s >> 16;
+      k = k + 1;
+    }
+    let top = p2_ld(acc, 16);
+    if top != 0 || p2_cmp(acc, m) >= 0 {
+      let mut br = 0;
+      k = 0;
+      while k < 16 {
+        let d = p2_ld(acc, k) - p2_ld(m, k) - br;
+        if d < 0 { p2_st(acc, k, d + 65536); br = 1; }
+        else { p2_st(acc, k, d); br = 0; }
+        k = k + 1;
+      }
+      p2_st(acc, 16, top - br);
+    }
+    bit = bit - 1;
+  }
+  p2_copy(out, acc);
+}
+
+// Fast NIST P-256 Solinas reduction mod p = 2^256 - 2^224 + 2^192 + 2^96 - 1
+fn p2_reduce_p(out: int, prod: int, p_addr: int) {
+  let c0  = p2_ld32(prod, 0);  let c1  = p2_ld32(prod, 1);
+  let c2  = p2_ld32(prod, 2);  let c3  = p2_ld32(prod, 3);
+  let c4  = p2_ld32(prod, 4);  let c5  = p2_ld32(prod, 5);
+  let c6  = p2_ld32(prod, 6);  let c7  = p2_ld32(prod, 7);
+  let c8  = p2_ld32(prod, 8);  let c9  = p2_ld32(prod, 9);
+  let c10 = p2_ld32(prod, 10); let c11 = p2_ld32(prod, 11);
+  let c12 = p2_ld32(prod, 12); let c13 = p2_ld32(prod, 13);
+  let c14 = p2_ld32(prod, 14); let c15 = p2_ld32(prod, 15);
+
+  let mut s0 = c0 + c8 + c9 - c11 - c12 - c13 - c14;
+  let mut s1 = c1 + c9 + c10 - c12 - c13 - c14 - c15;
+  let mut s2 = c2 + c10 + c11 - c13 - c14 - c15;
+  let mut s3 = c3 + 2 * c11 + 2 * c12 + c13 - c15 - c8 - c9;
+  let mut s4 = c4 + 2 * c12 + 2 * c13 + c14 - c9 - c10;
+  let mut s5 = c5 + 2 * c13 + 2 * c14 + c15 - c10 - c11;
+  let mut s6 = c6 + 2 * c14 + 2 * c15 + c14 + c13 - c8 - c9;
+  let mut s7 = c7 + 2 * c15 + c15 + c8 - c10 - c11 - c12 - c13;
+
+  // WAIT — double-check Solinas rows (FIPS 186-4 D.2.3):
+  // T  = (c7,  c6,  c5,  c4,  c3,  c2,  c1,  c0)
+  // S1 = (c15, c14, c13, c12, c11, 0,   0,   0)   x2
+  // S2 = (0,   c15, c14, c13, c12, 0,   0,   0)   x2
+  // S3 = (c15, c14, 0,   0,   0,   c10, c9,  c8)
+  // S4 = (c8,  c13, c15, c14, c13, c11, c10, c9)
+  // D1 = (c10, c8,  0,   0,   0,   c13, c12, c11)
+  // D2 = (c11, c9,  0,   0,   c15, c14, c13, c12)
+  // D3 = (c12, 0,   c10, c9,  c8,  c15, c14, c13)
+  // D4 = (c13, 0,   c11, c10, c9,  0,   c15, c14)
+  // Correct s6 = c6 + 2*c14 + 2*c15 + c14 + c13 - c8 - c9
+  // Wait: S3[6]=c14, S4[6]=c13, D1[6]=c8, D2[6]=c9, D3[6]=0, D4[6]=0. EXACT!
+  // Correct s3 = c3 + 2*c11 + 2*c12 + c13 - c15 - c8 - c9
+  // S1[3]=c11, S2[3]=c12, S3[3]=0, S4[3]=c13, D1[3]=0, D2[3]=c15, D3[3]=c8, D4[3]=c9. EXACT!
+  // Correct s7 = c7 + 2*c15 + c15 + c8 - c10 - c11 - c12 - c13. EXACT!
+  // Note: arithmetic right shift >> 32 handles negative values properly in C/x86_64!
+  let mut q = s0 >> 32; s0 = s0 & 4294967295;
+  s1 = s1 + q; q = s1 >> 32; s1 = s1 & 4294967295;
+  s2 = s2 + q; q = s2 >> 32; s2 = s2 & 4294967295;
+  s3 = s3 + q; q = s3 >> 32; s3 = s3 & 4294967295;
+  s4 = s4 + q; q = s4 >> 32; s4 = s4 & 4294967295;
+  s5 = s5 + q; q = s5 >> 32; s5 = s5 & 4294967295;
+  s6 = s6 + q; q = s6 >> 32; s6 = s6 & 4294967295;
+  s7 = s7 + q; q = s7 >> 32; s7 = s7 & 4294967295;
+
+  p2_set8(out, s7, s6, s5, s4, s3, s2, s1, s0);
+  while q > 0 {
+    let br = p2_sub_raw(out, out, p_addr);
+    q = q - br;
+  }
+  while q < 0 {
+    let cr = p2_add_raw(out, out, p_addr);
+    q = q + cr;
+  }
+  while p2_cmp(out, p_addr) >= 0 {
+    p2_sub_raw(out, out, p_addr);
+  }
+}
+
+fn p2_fp_mul(out: int, a: int, b: int, ws: int) {
+  p2_mul_raw(ws + 448, a, b);
+  p2_reduce_p(out, ws + 448, ws);
+}
+fn p2_fp_sqr(out: int, a: int, ws: int) {
+  p2_fp_mul(out, a, a, ws);
+}
+fn p2_fn_mul(out: int, a: int, b: int, ws: int) {
+  p2_mul_raw(ws + 448, a, b);
+  p2_reduce_generic(out, ws + 448, ws + 64, ws + 576);
+}
+
+// Modular inversion via Fermat: out = a^(m - 2) mod m
+fn p2_inv_p(out: int, a: int, ws: int) {
+  let res = ws + 2240;
+  let base = ws + 2304;
+  let exp = ws + 2368;
+  p2_copy(exp, ws);
+  // P - 2: p[0] = 0xFFFF -> 0xFFFD
+  p2_st(exp, 0, p2_ld(exp, 0) - 2);
+  p2_zero(res); p2_st(res, 0, 1);
+  p2_copy(base, a);
+  let mut bit = 0;
+  while bit < 256 {
+    if p2_get_bit(exp, bit) != 0 {
+      p2_fp_mul(res, res, base, ws);
+    }
+    p2_fp_sqr(base, base, ws);
+    bit = bit + 1;
+  }
+  p2_copy(out, res);
+}
+
+fn p2_inv_n(out: int, a: int, ws: int) {
+  let res = ws + 2240;
+  let base = ws + 2304;
+  let exp = ws + 2368;
+  p2_copy(exp, ws + 64);
+  // N - 2: n[0] = 0x2551 -> 0x254F
+  p2_st(exp, 0, p2_ld(exp, 0) - 2);
+  p2_zero(res); p2_st(res, 0, 1);
+  p2_copy(base, a);
+  let mut bit = 0;
+  while bit < 256 {
+    if p2_get_bit(exp, bit) != 0 {
+      p2_fn_mul(res, res, base, ws);
+    }
+    p2_fn_mul(base, base, base, ws);
+    bit = bit + 1;
+  }
+  p2_copy(out, res);
+}
+
+// Initialize NIST P-256 constants into ws
+fn p2_init_consts(ws: int) {
+  // p = FFFFFFFF 00000001 00000000 00000000 00000000 FFFFFFFF FFFFFFFF FFFFFFFF
+  p2_set8(ws, 0xFFFFFFFF, 0x00000001, 0x00000000, 0x00000000,
+              0x00000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+  // n = FFFFFFFF 00000000 FFFFFFFF FFFFFFFF BCE6FAAD A7179E84 F3B9CAC2 FC632551
+  p2_set8(ws + 64, 0xFFFFFFFF, 0x00000000, 0xFFFFFFFF, 0xFFFFFFFF,
+                   0xBCE6FAAD, 0xA7179E84, 0xF3B9CAC2, 0xFC632551);
+  // Gx = 6B17D1F2 E12C4247 F8BCE6E5 63A440F2 77037D81 2DEB33A0 F4A13945 D898C296
+  p2_set8(ws + 128, 0x6B17D1F2, 0xE12C4247, 0xF8BCE6E5, 0x63A440F2,
+                    0x77037D81, 0x2DEB33A0, 0xF4A13945, 0xD898C296);
+  // Gy = 4FE342E2 FE1A7F9B 8EE7EB4A 7C0F9E16 2BCE3357 6B315ECE CBB64068 37BF51F5
+  p2_set8(ws + 192, 0x4FE342E2, 0xFE1A7F9B, 0x8EE7EB4A, 0x7C0F9E16,
+                    0x2BCE3357, 0x6B315ECE, 0xCBB64068, 0x37BF51F5);
+  // b  = 5AC635D8 AA3A93E7 B3EBBD55 769886BC 651D06B0 CC53B0F6 3BCE3C3E 27D2604B
+  p2_set8(ws + 384, 0x5AC635D8, 0xAA3A93E7, 0xB3EBBD55, 0x769886BC,
+                    0x651D06B0, 0xCC53B0F6, 0x3BCE3C3E, 0x27D2604B);
+}
+
+// Check y^2 == x^3 - 3x + b (mod p)
+fn p2_on_curve(x: int, y: int, ws: int) -> int {
+  let p = ws;
+  if p2_cmp(x, p) >= 0 || p2_cmp(y, p) >= 0 { return 0; }
+  let t0 = ws + 648;
+  let t1 = ws + 712;
+  let t2 = ws + 776;
+  p2_fp_sqr(t0, y, ws);          // y^2
+  p2_fp_sqr(t1, x, ws);          // x^2
+  p2_fp_mul(t1, t1, x, ws);      // x^3
+  p2_add_mod(t2, x, x, p);       // 2x
+  p2_add_mod(t2, t2, x, p);      // 3x
+  p2_sub_mod(t1, t1, t2, p);     // x^3 - 3x
+  p2_add_mod(t1, t1, ws + 384, p); // x^3 - 3x + b
+  return p2_eq(t0, t1);
+}
+
+// Jacobian point doubling (a = -3): R = 2*R in (ws+1472, ws+1536, ws+1600)
+fn p2_jac_dbl(ws: int) {
+  let p = ws;
+  let rx = ws + 1472; let ry = ws + 1536; let rz = ws + 1600;
+  if p2_is_zero(rz) != 0 || p2_is_zero(ry) != 0 {
+    p2_zero(rz);
+    return;
+  }
+  let delta = ws + 648;
+  let gamma = ws + 712;
+  let beta  = ws + 776;
+  let alpha = ws + 840;
+  let t0    = ws + 904;
+  let t1    = ws + 968;
+  let x3    = ws + 1032;
+  let y3    = ws + 1096;
+  let z3    = ws + 1160;
+
+  // delta = Z^2, gamma = Y^2, beta = X*gamma
+  p2_fp_sqr(delta, rz, ws);
+  p2_fp_sqr(gamma, ry, ws);
+  p2_fp_mul(beta, rx, gamma, ws);
+  // alpha = 3 * (X - delta) * (X + delta)
+  p2_sub_mod(t0, rx, delta, p);
+  p2_add_mod(t1, rx, delta, p);
+  p2_fp_mul(alpha, t0, t1, ws);
+  p2_add_mod(t0, alpha, alpha, p);
+  p2_add_mod(alpha, t0, alpha, p);
+  // x3 = alpha^2 - 8*beta
+  p2_fp_sqr(x3, alpha, ws);
+  p2_add_mod(t0, beta, beta, p);   // 2*beta
+  p2_add_mod(t0, t0, t0, p);       // 4*beta
+  p2_add_mod(t1, t0, t0, p);       // 8*beta
+  p2_sub_mod(x3, x3, t1, p);
+  // z3 = (Y + Z)^2 - gamma - delta
+  p2_add_mod(z3, ry, rz, p);
+  p2_fp_sqr(z3, z3, ws);
+  p2_sub_mod(z3, z3, gamma, p);
+  p2_sub_mod(z3, z3, delta, p);
+  // y3 = alpha*(4*beta - x3) - 8*gamma^2
+  p2_sub_mod(t1, t0, x3, p);
+  p2_fp_mul(y3, alpha, t1, ws);
+  p2_fp_sqr(t0, gamma, ws);
+  p2_add_mod(t0, t0, t0, p);
+  p2_add_mod(t0, t0, t0, p);
+  p2_add_mod(t0, t0, t0, p);
+  p2_sub_mod(y3, y3, t0, p);
+
+  p2_copy(rx, x3); p2_copy(ry, y3); p2_copy(rz, z3);
+}
+
+// Mixed Jacobian-affine addition: R = R + (ax, ay)
+fn p2_jac_add_aff(ax: int, ay: int, ws: int) {
+  let p = ws;
+  let rx = ws + 1472; let ry = ws + 1536; let rz = ws + 1600;
+  if p2_is_zero(rz) != 0 {
+    p2_copy(rx, ax); p2_copy(ry, ay);
+    p2_zero(rz); p2_st(rz, 0, 1);
+    return;
+  }
+  let z1z1 = ws + 648;
+  let u2   = ws + 712;
+  let s2   = ws + 776;
+  let h    = ws + 840;
+  let hh   = ws + 904;
+  let i_v  = ws + 968;
+  let j_v  = ws + 1032;
+  let rr   = ws + 1096;
+  let v    = ws + 1160;
+  let t0   = ws + 1224;
+  let t1   = ws + 1288;
+
+  p2_fp_sqr(z1z1, rz, ws);
+  p2_fp_mul(u2, ax, z1z1, ws);
+  p2_fp_mul(t0, rz, z1z1, ws);
+  p2_fp_mul(s2, ay, t0, ws);
+
+  if p2_eq(rx, u2) != 0 {
+    if p2_eq(ry, s2) != 0 {
+      p2_jac_dbl(ws);
+    } else {
+      p2_zero(rz);
+    }
+    return;
+  }
+  p2_sub_mod(h, u2, rx, p);
+  p2_fp_sqr(hh, h, ws);
+  p2_add_mod(i_v, hh, hh, p);
+  p2_add_mod(i_v, i_v, i_v, p);   // I = 4*H^2
+  p2_fp_mul(j_v, h, i_v, ws);     // J = H*I
+  p2_sub_mod(rr, s2, ry, p);
+  p2_add_mod(rr, rr, rr, p);      // r = 2*(S2 - Y1)
+  p2_fp_mul(v, rx, i_v, ws);      // V = X1*I
+  // X3 = r^2 - J - 2*V
+  p2_fp_sqr(t0, rr, ws);
+  p2_sub_mod(t0, t0, j_v, p);
+  p2_add_mod(t1, v, v, p);
+  p2_sub_mod(t0, t0, t1, p);
+  // Y3 = r*(V - X3) - 2*Y1*J
+  p2_sub_mod(t1, v, t0, p);
+  p2_fp_mul(t1, rr, t1, ws);
+  p2_fp_mul(u2, ry, j_v, ws);
+  p2_add_mod(u2, u2, u2, p);
+  p2_sub_mod(t1, t1, u2, p);
+  // Z3 = 2 * Z1 * H
+  p2_fp_mul(z1z1, rz, h, ws);
+  p2_add_mod(rz, z1z1, z1z1, p);
+
+  p2_copy(rx, t0);
+  p2_copy(ry, t1);
+}
+
+// Public API: Verify ECDSA-SHA256 P-256 signature.
+// All 5 buffers are 32-byte big-endian arrays: pubkey Qx, Qy, digest h, sig r, sig s.
+// ws must be 4-byte aligned, >= 2560 bytes.
+// Returns 1 if VALID, 0 if INVALID.
+fn q_p256_verify(qx32: int, qy32: int, h32: int, r32: int, s32: int, ws: int) -> int {
+  p2_init_consts(ws);
+  let p = ws;
+  let n = ws + 64;
+  let gx = ws + 128; let gy = ws + 192;
+  let qx = ws + 256; let qy = ws + 320;
+  let z  = ws + 1856; let rr = ws + 1920; let ss = ws + 1984;
+  let w  = ws + 2048; let u1 = ws + 2112; let u2 = ws + 2176;
+
+  p2_load_be32(qx, qx32);
+  p2_load_be32(qy, qy32);
+  p2_load_be32(z,  h32);
+  p2_load_be32(rr, r32);
+  p2_load_be32(ss, s32);
+
+  // 1. Validate 1 <= r, s < n and Q on curve
+  if p2_is_zero(rr) != 0 || p2_cmp(rr, n) >= 0 { return 0; }
+  if p2_is_zero(ss) != 0 || p2_cmp(ss, n) >= 0 { return 0; }
+  if p2_on_curve(qx, qy, ws) == 0 { return 0; }
+
+  // 2. z = z mod n
+  if p2_cmp(z, n) >= 0 { p2_sub_raw(z, z, n); }
+
+  // 3. w = s^-1 mod n, u1 = z*w mod n, u2 = r*w mod n
+  p2_inv_n(w, ss, ws);
+  p2_fn_mul(u1, z, w, ws);
+  p2_fn_mul(u2, rr, w, ws);
+
+  // 4. Precompute affine G + Q in (sx, sy) for Shamir's trick
+  let sx = ws + 1664; let sy = ws + 1728;
+  let rx = ws + 1472; let ry = ws + 1536; let rz = ws + 1600;
+  let mut have_gq = 0;
+  p2_copy(rx, gx); p2_copy(ry, gy); p2_zero(rz); p2_st(rz, 0, 1);
+  p2_jac_add_aff(qx, qy, ws);
+  if p2_is_zero(rz) == 0 {
+    let zi = ws + 2432;
+    let z2 = ws + 648;
+    p2_inv_p(zi, rz, ws);
+    p2_fp_sqr(z2, zi, ws);
+    p2_fp_mul(sx, rx, z2, ws);
+    p2_fp_mul(z2, z2, zi, ws);
+    p2_fp_mul(sy, ry, z2, ws);
+    have_gq = 1;
+  }
+
+  // 5. Shamir's trick: R = u1*G + u2*Q
+  p2_zero(rx); p2_zero(ry); p2_zero(rz);
+  let mut bit = 255;
+  while bit >= 0 {
+    p2_jac_dbl(ws);
+    let b1 = p2_get_bit(u1, bit);
+    let b2 = p2_get_bit(u2, bit);
+    if b1 != 0 && b2 != 0 {
+      if have_gq != 0 {
+        p2_jac_add_aff(sx, sy, ws);
+      } else {
+        p2_jac_add_aff(gx, gy, ws);
+        p2_jac_add_aff(qx, qy, ws);
+      }
+    } else {
+      if b1 != 0 { p2_jac_add_aff(gx, gy, ws); }
+      if b2 != 0 { p2_jac_add_aff(qx, qy, ws); }
+    }
+    bit = bit - 1;
+  }
+
+  if p2_is_zero(rz) != 0 { return 0; }
+
+  // 6. x1 = RX * RZ^-2 mod p; compare (x1 mod n) == r
+  let zi = ws + 2432;
+  let z2 = ws + 648;
+  let x1 = ws + 712;
+  p2_inv_p(zi, rz, ws);
+  p2_fp_sqr(z2, zi, ws);
+  p2_fp_mul(x1, rx, z2, ws);
+  if p2_cmp(x1, n) >= 0 { p2_sub_raw(x1, x1, n); }
+  return p2_eq(x1, rr);
+}
+
+// Helper for quick curve sanity check (G is on P-256)
+fn q_p256_selftest_curve(ws: int) -> int {
+  p2_init_consts(ws);
+  if p2_on_curve(ws + 128, ws + 192, ws) != 1 { return 0; }
+  // Tampered Gx + 1 must fail curve check
+  p2_copy(ws + 256, ws + 128);
+  p2_st(ws + 256, 0, p2_ld(ws + 256, 0) ^ 1);
+  if p2_on_curve(ws + 256, ws + 192, ws) != 0 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}

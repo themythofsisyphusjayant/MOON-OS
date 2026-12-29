@@ -7,9 +7,11 @@
  *   - Record/suite validation        (uefi/qasida_net.fg: q_tls13_valid_ct, q_tls13_rec_len, q_tls13_is_chacha_suite)
  *
  * HONEST SECURITY NOTE:
- *   Performs REAL TLS 1.3 encrypted transport + verifies server Finished MAC.
- *   X.509 certificate chain / root CA signature verification is NOT yet implemented
- *   (reported openly as TLS13_CA=UNVERIFIED in terminal & browser).
+ *   Performs REAL TLS 1.3 encrypted transport + verifies server Finished MAC +
+ *   verifies RFC 8446 §4.4.3 CertificateVerify (ecdsa_secp256r1_sha256) in freestanding Qasida +
+ *   verifies leaf X.509 ecdsa-with-SHA256 signature against P-256 intermediate CA when present.
+ *   Full root CA trust store & RSA/P-384 chain verification are NOT yet embedded
+ *   (reported openly as ROOT_CA=NONE in terminal & browser).
  */
 #ifndef MOONOS_TLS13_H
 #define MOONOS_TLS13_H
@@ -23,8 +25,11 @@ extern long long q_aead_open_big(long long key32, long long nonce12, long long a
 extern long long q_tls13_valid_ct(long long ct);
 extern long long q_tls13_rec_len(long long h3, long long h4);
 extern long long q_tls13_is_chacha_suite(long long b0, long long b1);
+extern long long q_p256_verify(long long qx32, long long qy32, long long h32, long long r32, long long s32, long long ws);
+extern long long q_p256_selftest_curve(long long ws);
 
 static uint8_t g_tls_aead_ws[19456] __attribute__((aligned(16)));
+static uint8_t g_tls_p256_ws[4096] __attribute__((aligned(16)));
 extern long long q_asn1_is_seq(long long tag);
 extern long long q_asn1_is_set(long long tag);
 extern long long q_x509_date_in_range(long long today, long long nb, long long na);
@@ -52,6 +57,11 @@ static int g_tls_host_match = 0;
 static int g_tls_date_ok = 0;
 static int g_tls_cert_nb = 0;
 static int g_tls_cert_na = 0;
+static int g_tls_leaf_has_p256 = 0;
+static uint8_t g_tls_leaf_qx[32] __attribute__((aligned(4)));
+static uint8_t g_tls_leaf_qy[32] __attribute__((aligned(4)));
+static int g_tls_cv_ok = 0;      /* 1=P256_OK, 0=NON_P256/SKIPPED, -1=FAIL */
+static int g_tls_ca_p256_ok = 0; /* 1=LEAF_CA_P256_OK, 0=NON_P256_CA, -1=FAIL */
 static char g_tls_cert_cn[64];
 static char g_tls_last_err[64];
 
@@ -121,30 +131,98 @@ static int x509_dns_match(const char *pat, int plen, const char *host) {
     return 1;
 }
 
-/* Parse REAL ASN.1/DER X.509 leaf certificate inside TLS 1.3 Certificate handshake body */
+/* Parse DER ECDSA signature SEQUENCE { INTEGER r, INTEGER s } into two 32-byte big-endian buffers */
+static int der_parse_ecdsa_sig(const uint8_t *sig, int slen, uint8_t r32[32], uint8_t s32[32]) {
+    int p = 0, vo = 0, vl = 0; uint8_t tag = 0;
+    if (der_read_tlv(sig, slen, &p, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return -1;
+    int end = vo + vl; p = vo;
+    int ro = 0, rl = 0, so = 0, sl = 0; uint8_t rt = 0, st = 0;
+    if (der_read_tlv(sig, end, &p, &rt, &ro, &rl) != 0 || rt != 0x02 || rl <= 0) return -1;
+    if (der_read_tlv(sig, end, &p, &st, &so, &sl) != 0 || st != 0x02 || sl <= 0) return -1;
+    while (rl > 0 && sig[ro] == 0) { ro++; rl--; }
+    while (sl > 0 && sig[so] == 0) { so++; sl--; }
+    if (rl > 32 || sl > 32 || rl <= 0 || sl <= 0) return -1;
+    for (int i = 0; i < 32; i++) { r32[i] = 0; s32[i] = 0; }
+    for (int i = 0; i < rl; i++) r32[32 - rl + i] = sig[ro + i];
+    for (int i = 0; i < sl; i++) s32[32 - sl + i] = sig[so + i];
+    return 0;
+}
+
+/* Extract uncompressed P-256 pubkey (Qx, Qy) from an X.509 SubjectPublicKeyInfo value */
+static int der_extract_p256_spki(const uint8_t *der, int spki_off, int spki_len, uint8_t qx[32], uint8_t qy[32]) {
+    int p = spki_off, end = spki_off + spki_len, ao = 0, al = 0, ko = 0, kl = 0;
+    uint8_t at = 0, kt = 0;
+    if (der_read_tlv(der, end, &p, &at, &ao, &al) != 0 || !q_asn1_is_seq(at)) return 0;
+    /* AlgorithmIdentifier: id-ecPublicKey (2A 86 48 CE 3D 02 01) + prime256v1 (2A 86 48 CE 3D 03 01 07) */
+    int ap = ao, aend = ao + al, oo = 0, ol = 0; uint8_t ot = 0;
+    static const uint8_t oid_ec[7] = { 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01 };
+    static const uint8_t oid_p256[8] = { 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07 };
+    if (der_read_tlv(der, aend, &ap, &ot, &oo, &ol) != 0 || ot != 0x06 || ol != 7) return 0;
+    for (int i = 0; i < 7; i++) if (der[oo + i] != oid_ec[i]) return 0;
+    if (der_read_tlv(der, aend, &ap, &ot, &oo, &ol) != 0 || ot != 0x06 || ol != 8) return 0;
+    for (int i = 0; i < 8; i++) if (der[oo + i] != oid_p256[i]) return 0;
+    /* subjectPublicKey BIT STRING: 0x00 unused-bits, 0x04 uncompressed, 32B Qx, 32B Qy */
+    if (der_read_tlv(der, end, &p, &kt, &ko, &kl) != 0 || kt != 0x03 || kl != 66) return 0;
+    if (der[ko] != 0x00 || der[ko + 1] != 0x04) return 0;
+    for (int i = 0; i < 32; i++) { qx[i] = der[ko + 2 + i]; qy[i] = der[ko + 34 + i]; }
+    return 1;
+}
+
+/* Check AlgorithmIdentifier is ecdsa-with-SHA256 (1.2.840.10045.4.3.2) */
+static int der_is_ecdsa_sha256_alg(const uint8_t *der, int aoff, int alen) {
+    static const uint8_t oid[8] = { 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02 };
+    int p = aoff, end = aoff + alen, oo = 0, ol = 0; uint8_t ot = 0;
+    if (der_read_tlv(der, end, &p, &ot, &oo, &ol) != 0 || ot != 0x06 || ol != 8) return 0;
+    for (int i = 0; i < 8; i++) if (der[oo + i] != oid[i]) return 0;
+    return 1;
+}
+
+/* Extract P-256 SPKI from any DER X.509 certificate */
+static int der_cert_get_p256_pub(const uint8_t *der, int der_len, uint8_t qx[32], uint8_t qy[32]) {
+    int cp = 0, vo = 0, vl = 0; uint8_t tag = 0;
+    if (der_read_tlv(der, der_len, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return 0;
+    int cert_end = vo + vl; cp = vo;
+    if (der_read_tlv(der, cert_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return 0;
+    int tbs_end = vo + vl; cp = vo;
+    if (cp < tbs_end && der[cp] == 0xA0) { if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return 0; }
+    for (int skip = 0; skip < 5; skip++) { if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return 0; }
+    if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return 0;
+    return der_extract_p256_spki(der, vo, vl, qx, qy);
+}
+
+/* Parse REAL ASN.1/DER X.509 leaf certificate + optional P-256 intermediate signature check */
 static void tls_parse_x509_cert_msg(const uint8_t *msg, int mlen, const char *host) {
     g_tls_cert_cn[0] = 0;
     g_tls_cert_nb = 0;
     g_tls_cert_na = 0;
     g_tls_host_match = 0;
     g_tls_date_ok = 0;
+    g_tls_leaf_has_p256 = 0;
+    g_tls_ca_p256_ok = 0;
     if (mlen < 8) return;
     int p = 0;
     int ctx_len = msg[p++];
     p += ctx_len;
     if (p + 6 > mlen) return;
     int list_len = (msg[p] << 16) | (msg[p + 1] << 8) | msg[p + 2]; p += 3;
-    if (p + 3 > mlen || list_len < 3) return;
+    int list_end = p + list_len;
+    if (list_end > mlen) list_end = mlen;
+    if (p + 3 > list_end || list_len < 3) return;
     int der_len = (msg[p] << 16) | (msg[p + 1] << 8) | msg[p + 2]; p += 3;
-    if (p + der_len > mlen || der_len < 32) return;
+    if (p + der_len > list_end || der_len < 32) return;
     const uint8_t *der = msg + p;
+    int next_entry = p + der_len;
 
     int cp = 0, vo = 0, vl = 0; uint8_t tag = 0;
     if (der_read_tlv(der, der_len, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
     int cert_end = vo + vl; cp = vo;
-    /* TBSCertificate */
+    /* TBSCertificate (remember full DER TLV slice for X.509 signature check!) */
+    int tbs_start = cp;
     if (der_read_tlv(der, cert_end, &cp, &tag, &vo, &vl) != 0 || !q_asn1_is_seq(tag)) return;
-    int tbs_end = vo + vl; cp = vo;
+    int tbs_full_len = cp - tbs_start;
+    int tbs_end = vo + vl;
+    int after_tbs = cp;
+    cp = vo;
     /* Optional [0] version */
     if (cp < tbs_end && der[cp] == 0xA0) {
         if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
@@ -182,8 +260,11 @@ static void tls_parse_x509_cert_msg(const uint8_t *msg, int mlen, const char *ho
             }
         }
     }
-    /* subjectPublicKeyInfo */
+    /* subjectPublicKeyInfo -> extract leaf EC P-256 (Qx, Qy) for TLS 1.3 CertificateVerify! */
     if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) return;
+    if (q_asn1_is_seq(tag)) {
+        g_tls_leaf_has_p256 = der_extract_p256_spki(der, vo, vl, g_tls_leaf_qx, g_tls_leaf_qy);
+    }
     /* Optional [3] extensions -> scan for SAN OID 2.5.29.17 (55 1d 11) */
     while (cp < tbs_end) {
         if (der_read_tlv(der, tbs_end, &cp, &tag, &vo, &vl) != 0) break;
@@ -197,17 +278,16 @@ static void tls_parse_x509_cert_msg(const uint8_t *msg, int mlen, const char *ho
                 int qp = io, qend = io + il, oo = 0, ol = 0; uint8_t otag = 0;
                 if (der_read_tlv(der, qend, &qp, &otag, &oo, &ol) == 0 && otag == 0x06 && ol == 3 &&
                     der[oo] == 0x55 && der[oo + 1] == 0x1D && der[oo + 2] == 0x11) {
-                    /* Skip optional BOOLEAN critical */
                     int xo = 0, xl = 0; uint8_t xtag = 0;
                     while (qp < qend) {
                         if (der_read_tlv(der, qend, &qp, &xtag, &xo, &xl) != 0) break;
-                        if (xtag == 0x04) { /* OCTET STRING wrapping GeneralNames SEQUENCE */
+                        if (xtag == 0x04) {
                             int gp = xo, gend = xo + xl, go = 0, gl = 0; uint8_t gtag = 0;
                             if (der_read_tlv(der, gend, &gp, &gtag, &go, &gl) == 0 && q_asn1_is_seq(gtag)) {
                                 int np = go, nend = go + gl, no = 0, nl = 0; uint8_t ntag = 0;
                                 while (np < nend) {
                                     if (der_read_tlv(der, nend, &np, &ntag, &no, &nl) != 0) break;
-                                    if (ntag == 0x82 && nl > 0) { /* dNSName */
+                                    if (ntag == 0x82 && nl > 0) {
                                         if (x509_dns_match((const char *)(der + no), nl, host)) {
                                             g_tls_host_match = 1;
                                         }
@@ -216,6 +296,39 @@ static void tls_parse_x509_cert_msg(const uint8_t *msg, int mlen, const char *ho
                             }
                             break;
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /* Check leaf cert's outer signatureAlgorithm + signatureValue against intermediate CA if P-256! */
+    int sp_out = after_tbs, alg_o = 0, alg_l = 0, sv_o = 0, sv_l = 0;
+    uint8_t alg_t = 0, sv_t = 0;
+    if (der_read_tlv(der, cert_end, &sp_out, &alg_t, &alg_o, &alg_l) == 0 && q_asn1_is_seq(alg_t) &&
+        der_is_ecdsa_sha256_alg(der, alg_o, alg_l) &&
+        der_read_tlv(der, cert_end, &sp_out, &sv_t, &sv_o, &sv_l) == 0 && sv_t == 0x03 && sv_l > 8 && der[sv_o] == 0x00) {
+        /* Skip TLS 1.3 cert extensions (u16 length) after leaf cert */
+        if (next_entry + 2 <= list_end) {
+            int ext_l = (msg[next_entry] << 8) | msg[next_entry + 1];
+            next_entry += 2 + ext_l;
+            if (next_entry + 3 <= list_end) {
+                int ca_len = (msg[next_entry] << 16) | (msg[next_entry + 1] << 8) | msg[next_entry + 2];
+                next_entry += 3;
+                if (next_entry + ca_len <= list_end && ca_len > 32) {
+                    static uint8_t ca_qx[32] __attribute__((aligned(4)));
+                    static uint8_t ca_qy[32] __attribute__((aligned(4)));
+                    static uint8_t l_h[32] __attribute__((aligned(4)));
+                    static uint8_t l_r[32] __attribute__((aligned(4)));
+                    static uint8_t l_s[32] __attribute__((aligned(4)));
+                    if (der_cert_get_p256_pub(msg + next_entry, ca_len, ca_qx, ca_qy) &&
+                        der_parse_ecdsa_sig(der + sv_o + 1, sv_l - 1, l_r, l_s) == 0) {
+                        q_sha256((long long)(uintptr_t)(der + tbs_start), tbs_full_len,
+                                 (long long)(uintptr_t)l_h, (long long)(uintptr_t)g_tls_kdf_ws);
+                        int ok = (int)q_p256_verify((long long)(uintptr_t)ca_qx, (long long)(uintptr_t)ca_qy,
+                                                    (long long)(uintptr_t)l_h, (long long)(uintptr_t)l_r,
+                                                    (long long)(uintptr_t)l_s, (long long)(uintptr_t)g_tls_p256_ws);
+                        g_tls_ca_p256_ok = ok ? 1 : -1;
                     }
                 }
             }
@@ -676,6 +789,36 @@ static int tls13_https_get(const uint8_t dst_ip[4], const char *host, const char
             if (mt == 11) { /* Certificate */
                 g_tls_cert_bytes = ml;
                 tls_parse_x509_cert_msg(hs_stream + hp + 4, ml, host);
+                tls_tr_append(hs_stream + hp, 4 + ml);
+            } else if (mt == 15 && ml >= 4) { /* CertificateVerify (RFC 8446 §4.4.3) */
+                const uint8_t *cv = hs_stream + hp + 4;
+                int sig_alg = ((int)cv[0] << 8) | cv[1];
+                int sig_len = ((int)cv[2] << 8) | cv[3];
+                if (sig_alg == 0x0403 && g_tls_leaf_has_p256 && 4 + sig_len <= ml) {
+                    /* Signed content: 64 spaces + "TLS 1.3, server CertificateVerify\0" + SHA256(transcript) */
+                    static uint8_t cv_msg[132] __attribute__((aligned(4)));
+                    static uint8_t cv_h[32] __attribute__((aligned(4)));
+                    static uint8_t cv_r[32] __attribute__((aligned(4)));
+                    static uint8_t cv_s[32] __attribute__((aligned(4)));
+                    static const char cv_ctx[33] = "TLS 1.3, server CertificateVerify";
+                    tls_tr_hash(tr_h);
+                    for (int i = 0; i < 64; i++) cv_msg[i] = 0x20;
+                    for (int i = 0; i < 33; i++) cv_msg[64 + i] = (uint8_t)cv_ctx[i];
+                    cv_msg[97] = 0x00;
+                    for (int i = 0; i < 32; i++) cv_msg[98 + i] = tr_h[i];
+                    q_sha256((long long)(uintptr_t)cv_msg, 130,
+                             (long long)(uintptr_t)cv_h, (long long)(uintptr_t)g_tls_kdf_ws);
+                    if (der_parse_ecdsa_sig(cv + 4, sig_len, cv_r, cv_s) == 0 &&
+                        q_p256_verify((long long)(uintptr_t)g_tls_leaf_qx, (long long)(uintptr_t)g_tls_leaf_qy,
+                                      (long long)(uintptr_t)cv_h, (long long)(uintptr_t)cv_r,
+                                      (long long)(uintptr_t)cv_s, (long long)(uintptr_t)g_tls_p256_ws)) {
+                        g_tls_cv_ok = 1;
+                    } else {
+                        g_tls_cv_ok = -1;
+                        tls_set_err("CV ECDSA P256 FAIL");
+                        return -19;
+                    }
+                }
                 tls_tr_append(hs_stream + hp, 4 + ml);
             } else if (mt == 20 && ml == 32) { /* Server Finished! */
                 tls_tr_hash(tr_h); /* transcript UP TO CertificateVerify */

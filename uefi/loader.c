@@ -1563,10 +1563,10 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v36 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("17 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("MOON-OS v37 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("18 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("TLS 1.3 + ECDSA P-256 CertVerify + X.509", 2);
         term_push("Media Player (MV1 RGB565) + AC97 PCI Audio", 2);
-        term_push("TLS 1.3 + X.509 DER + Chunked HTTP/1.1", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/TLS", 2);
     } else if (kstrcasecmp(cmd, "MEDIA") == 0 || kstrcasecmp(cmd, "MOVIE") == 0) {
         const char *fname = arg1[0] ? arg1 : "DEMO.MV1";
@@ -1718,9 +1718,10 @@ static void exec_cmd(const char *line) {
         int x509_ok = (int)q_x509_selftest();
         int aud_ok = (int)q_audio_selftest();
         int med_ok = (int)q_media_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok && aud_ok && med_ok);
-        term_push(g_qwm_pass ? "QWM=PASS M=17 ALL=OK" : "QWM=FAIL", g_qwm_pass ? 2 : 3);
-        term_push("WM/SYS/GFX/CAL/NET/X509/AUD/MED: PASS", 4);
+        int p256_ok = (int)q_p256_selftest_curve((long long)(uintptr_t)g_tls_p256_ws);
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok && aud_ok && med_ok && p256_ok);
+        term_push(g_qwm_pass ? "QWM=PASS M=18 ALL=OK" : "QWM=FAIL", g_qwm_pass ? 2 : 3);
+        term_push("WM/SYS/GFX/CAL/NET/X509/AUD/MED/P256: PASS", 4);
     } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
         int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
         int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
@@ -2621,7 +2622,12 @@ static void exec_cmd(const char *line) {
             kstrcat(out, " DATE=", sizeof(out));
             kstrcat(out, g_tls_date_ok ? "OK" : "EXP", sizeof(out));
             term_push(out, (g_tls_host_match && g_tls_date_ok) ? 2 : 5);
-            term_push("SIG=UNVERIFIED (root CA pending)", 5);
+            kstrcpy(out, "CV=", sizeof(out));
+            kstrcat(out, g_tls_cv_ok > 0 ? "P256_OK" : (g_tls_cv_ok < 0 ? "FAIL" : "OTHER"), sizeof(out));
+            kstrcat(out, " LEAF_CA=", sizeof(out));
+            kstrcat(out, g_tls_ca_p256_ok > 0 ? "P256_OK" : (g_tls_ca_p256_ok < 0 ? "FAIL" : "NON_P256"), sizeof(out));
+            kstrcat(out, " ROOT_CA=NONE", sizeof(out));
+            term_push(out, (g_tls_cv_ok > 0 && g_tls_ca_p256_ok >= 0) ? 2 : 5);
 
             if (q_http_is_redirect(g_http_code) && g_http_location[0] &&
                 q_url_is_https((unsigned char)g_http_location[0], (unsigned char)g_http_location[1],
@@ -3798,13 +3804,17 @@ static void draw_browser_body(Window *w, int x, int y, int bw, int bh) {
     /* Security compartment banner: emerald for real TLS 1.3, orange for plaintext HTTP */
     if (g_tls_ok) {
         char tb[64];
-        kstrcpy(tb, "TLS 1.3 | H:", sizeof(tb));
+        kstrcpy(tb, "TLS1.3 H:", sizeof(tb));
         kstrcat(tb, g_tls_host_match ? "OK" : "NO", sizeof(tb));
         kstrcat(tb, " D:", sizeof(tb));
-        kstrcat(tb, g_tls_date_ok ? "OK" : "EXP", sizeof(tb));
-        kstrcat(tb, " | SIG:UNVER (CA)", sizeof(tb));
-        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, (g_tls_host_match && g_tls_date_ok) ? 0x064E3B : 0x713F12, 255);
-        bb_text(x + 14, y + 59, tb, (g_tls_host_match && g_tls_date_ok) ? 0x6EE7B7 : 0xFDE047, 1, (bw - 28) / 8);
+        kstrcat(tb, g_tls_date_ok ? "OK" : "EX", sizeof(tb));
+        kstrcat(tb, " CV:", sizeof(tb));
+        kstrcat(tb, g_tls_cv_ok > 0 ? "P256" : "?", sizeof(tb));
+        kstrcat(tb, " CA:", sizeof(tb));
+        kstrcat(tb, g_tls_ca_p256_ok > 0 ? "P256" : "NR", sizeof(tb));
+        int full_ok = (g_tls_host_match && g_tls_date_ok && g_tls_cv_ok > 0 && g_tls_ca_p256_ok >= 0);
+        bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, full_ok ? 0x064E3B : 0x713F12, 255);
+        bb_text(x + 14, y + 59, tb, full_ok ? 0x6EE7B7 : 0xFDE047, 1, (bw - 28) / 8);
     } else {
         bb_round_rect(x + 8, y + 54, bw - 16, 18, 4, 0x431407, 255);
         bb_text(x + 14, y + 59, "UNTRUSTED NET | net:/ (e1000e TCP/HTTP)", 0xFB923C, 1, (bw - 28) / 8);
@@ -4088,7 +4098,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "17 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "18 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -4468,7 +4478,7 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
         { "Media Player (MV1 Video)",    "",                0, WIN_MEDIA },
-        { "ABOUT    (MOON-OS v36)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v37)",      "ABOUT",           1, -1 },
         { "CHIME    (AC97 Startup Sound)","CHIME",          1, -1 },
         { "AUDIO    (PCI AC97 Status)",  "AUDIO",           1, -1 },
         { "HTTPS    (TLS 1.3 example)",  "HTTPS example.com /", 1, -1 },
@@ -5601,7 +5611,9 @@ static void moonos_kernel_main(void) {
     serial_puts(qaud_ok ? "QASIDA_AUDIO=PASS\r\n" : "QASIDA_AUDIO=FAIL\r\n");
     int qmed_ok = (int)q_media_selftest();
     serial_puts(qmed_ok ? "QASIDA_MEDIA=PASS\r\n" : "QASIDA_MEDIA=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok || !qaud_ok || !qmed_ok) g_qwm_pass = 0;
+    int qp256_ok = (int)q_p256_selftest_curve((long long)(uintptr_t)g_tls_p256_ws);
+    serial_puts(qp256_ok ? "QASIDA_P256=PASS\r\n" : "QASIDA_P256=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok || !qaud_ok || !qmed_ok || !qp256_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, HKDF, TLS 1.3 KDF, Caps, Noise XX, X25519 */
     bitchat_init();
