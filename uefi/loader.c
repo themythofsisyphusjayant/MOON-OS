@@ -1508,6 +1508,7 @@ static void hkdf_tls13_selftest(void) {
 }
 
 #include "tls13.h"
+#include "ac97.h"
 
 static void exec_cmd(const char *line) {
     char pfx[64];
@@ -1543,17 +1544,82 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v34 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("15 Freestanding Qasida modules | 300 Apps", 2);
-        term_push("TLS 1.3 + X.509 DER Parser + Chunked HTTP/1.1", 2);
-        term_push("Auto 301/302 Redirects | 128L Scroll | Cal", 2);
+        term_push("MOON-OS v35 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("16 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("Intel AC97 PCI DMA Audio + WAV Player", 2);
+        term_push("TLS 1.3 + X.509 DER + Chunked HTTP/1.1", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/TLS", 2);
+    } else if (kstrcasecmp(cmd, "AUDIO") == 0) {
+        kstrcpy(out, "PCI_AC97=", sizeof(out)); kstrcat(out, g_has_ac97 ? "FOUND" : "NONE", sizeof(out));
+        kstrcat(out, " INIT=", sizeof(out)); kstrcat(out, g_ac97_ready ? "OK" : "SKIP", sizeof(out));
+        kstrcat(out, " VOL=", sizeof(out)); kutoa((uint64_t)g_ac97_vol, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, "%", sizeof(out));
+        term_push(out, g_ac97_ready ? 2 : 5);
+        if (g_ac97_ready) {
+            kstrcpy(out, "NAM=0x", sizeof(out)); kutoa((uint64_t)g_ac97_nam, num, 16); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " NABM=0x", sizeof(out)); kutoa((uint64_t)g_ac97_nabm, num, 16); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " RATE=", sizeof(out)); kutoa((uint64_t)g_ac97_rate, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 4);
+            kstrcpy(out, "DMA_RUNS=", sizeof(out)); kutoa((uint64_t)g_ac97_dma_runs, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " FRAMES=", sizeof(out)); kutoa(g_ac97_samples_played, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " CIV=", sizeof(out)); kutoa((uint64_t)g_ac97_last_civ, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+        }
+    } else if (kstrcasecmp(cmd, "VOL") == 0) {
+        int pct = arg1[0] ? (int)katoi(arg1) : g_ac97_vol;
+        ac97_set_volume(pct);
+        kstrcpy(out, "AC97_VOL=", sizeof(out)); kutoa((uint64_t)g_ac97_vol, num, 10); kstrcat(out, num, sizeof(out));
+        kstrcat(out, "% REG=0x", sizeof(out)); kutoa((uint64_t)q_ac97_vol_reg(g_ac97_vol), num, 16); kstrcat(out, num, sizeof(out));
+        term_push(out, 2);
+    } else if (kstrcasecmp(cmd, "BEEP") == 0) {
+        int freq = arg1[0] ? (int)katoi(arg1) : 440;
+        int ms = rest[0] ? (int)katoi(rest) : 220;
+        int fr = ac97_beep(freq, ms);
+        if (fr > 0) {
+            kstrcpy(out, "AC97_BEEP=OK ", sizeof(out)); kutoa((uint64_t)freq, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, "Hz FRAMES=", sizeof(out)); kutoa((uint64_t)fr, num, 10); kstrcat(out, num, sizeof(out));
+            kstrcat(out, " CIV=", sizeof(out)); kutoa((uint64_t)g_ac97_last_civ, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+        } else {
+            term_push("AC97_BEEP=FAIL (no AC97 hardware)", 3);
+        }
+    } else if (kstrcasecmp(cmd, "CHIME") == 0) {
+        int fr = ac97_play_chime();
+        if (fr > 0) {
+            kstrcpy(out, "AC97_CHIME=OK C5-E5-G5 FRAMES=", sizeof(out));
+            kutoa((uint64_t)fr, num, 10); kstrcat(out, num, sizeof(out));
+            term_push(out, 2);
+        } else {
+            term_push("AC97_CHIME=FAIL (no AC97 hardware)", 3);
+        }
+    } else if (kstrcasecmp(cmd, "PLAY") == 0) {
+        const char *fname = arg1[0] ? arg1 : "TEST.WAV";
+        if (!g_fat_ready) { term_push("PLAY: no FAT32 disk", 3); }
+        else {
+            static uint8_t wav_buf[65536];
+            int n = fat32_read_file(fname, (char *)wav_buf, sizeof(wav_buf));
+            if (n <= 0) {
+                kstrcpy(out, "PLAY: file not found: ", sizeof(out)); kstrcat(out, fname, sizeof(out));
+                term_push(out, 3);
+            } else {
+                int fr = ac97_play_wav(wav_buf, n);
+                if (fr > 0) {
+                    kstrcpy(out, "PLAY_WAV=OK ", sizeof(out)); kstrcat(out, fname, sizeof(out));
+                    kstrcat(out, " B=", sizeof(out)); kutoa((uint64_t)n, num, 10); kstrcat(out, num, sizeof(out));
+                    kstrcat(out, " FR=", sizeof(out)); kutoa((uint64_t)fr, num, 10); kstrcat(out, num, sizeof(out));
+                    term_push(out, 2);
+                } else {
+                    kstrcpy(out, "PLAY_WAV=FAIL rc=", sizeof(out)); kitoa(fr, num); kstrcat(out, num, sizeof(out));
+                    term_push(out, 3);
+                }
+            }
+        }
     } else if (kstrcasecmp(cmd, "TLS13") == 0 || kstrcasecmp(cmd, "HKDF") == 0) {
         hkdf_tls13_selftest();
         term_push(g_hkdf_pass ? "RFC 5869 HKDF-SHA256 (A.1): PASS" : "RFC 5869 HKDF-SHA256: FAIL", g_hkdf_pass ? 2 : 3);
         term_push(g_tls13_kdf_pass ? "RFC 8446 TLS1.3 KDF: PASS" : "RFC 8446 TLS1.3 KDF: FAIL", g_tls13_kdf_pass ? 2 : 3);
         term_push("Ready: X25519 + ChaCha20 + HKDF + X.509 DER", 4);
-        term_push("Pending: Root CA signature check + HDA/AV", 4);
+        term_push("Pending: Root CA signature check + Video", 4);
     } else if (kstrcasecmp(cmd, "SCROLL") == 0) {
         int vis = term_visible_rows();
         if (!arg1[0] || kstrcasecmp(arg1, "UP") == 0) term_scroll_move(1, 10);
@@ -1575,8 +1641,9 @@ static void exec_cmd(const char *line) {
         int cal_ok = (int)q_cal_selftest();
         int net_ok = (int)q_net_selftest();
         int x509_ok = (int)q_x509_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS X509=PASS M=15" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int aud_ok = (int)q_audio_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok && aud_ok);
+        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS X509=PASS AUD=PASS M=16" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
     } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
         int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
         int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
@@ -3944,7 +4011,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "15 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "16 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -4232,7 +4299,9 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v34)",      "ABOUT",           1, -1 },
+        { "ABOUT    (MOON-OS v35)",      "ABOUT",           1, -1 },
+        { "CHIME    (AC97 Startup Sound)","CHIME",          1, -1 },
+        { "AUDIO    (PCI AC97 Status)",  "AUDIO",           1, -1 },
         { "HTTPS    (TLS 1.3 example)",  "HTTPS example.com /", 1, -1 },
         { "TLS13    (HKDF-SHA256 Test)", "TLS13",           1, -1 },
         { "QWM      (Qasida WM Test)",   "QWM",             1, -1 },
@@ -5252,6 +5321,14 @@ static void moonos_kernel_main(void) {
     serial_puts(g_has_xhci ? "PCI_XHCI=FOUND\n" : "PCI_XHCI=NONE\n");
     serial_puts(g_has_nvme ? "PCI_NVME=FOUND\n" : "PCI_NVME=NONE\n");
     serial_puts(g_has_nic  ? "PCI_NIC=FOUND\n"  : "PCI_NIC=NONE\n");
+    serial_puts(g_has_ac97 ? "PCI_AC97=FOUND\n" : "PCI_AC97=NONE\n");
+    if (g_has_ac97) {
+        uint64_t ac97_dma = (uint64_t)q_kmalloc((long long)g_heap_base, 114688);
+        int arc = ac97_init(ac97_dma);
+        serial_puts(arc == 0 ? "AC97_INIT=OK\n" : "AC97_INIT=FAIL\n");
+    } else {
+        serial_puts("AC97_INIT=SKIP\n");
+    }
     uint64_t dma_buf = (uint64_t)q_kmalloc((long long)g_heap_base, 32768);
     int frc = fat32_init(dma_buf);
     if (frc == 0) {
@@ -5322,7 +5399,9 @@ static void moonos_kernel_main(void) {
     serial_puts(qnet_ok ? "QASIDA_NET=PASS\r\n" : "QASIDA_NET=FAIL\r\n");
     int qx509_ok = (int)q_x509_selftest();
     serial_puts(qx509_ok ? "QASIDA_X509=PASS\r\n" : "QASIDA_X509=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok) g_qwm_pass = 0;
+    int qaud_ok = (int)q_audio_selftest();
+    serial_puts(qaud_ok ? "QASIDA_AUDIO=PASS\r\n" : "QASIDA_AUDIO=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok || !qaud_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, HKDF, TLS 1.3 KDF, Caps, Noise XX, X25519 */
     bitchat_init();

@@ -43,19 +43,22 @@ typedef struct {
 
 static PciDevInfo g_pci_devs[PCI_MAX_DEVS];
 static int g_pci_count = 0;
-static int g_has_ahci = 0, g_has_nvme = 0, g_has_xhci = 0, g_has_nic = 0;
+static int g_has_ahci = 0, g_has_nvme = 0, g_has_xhci = 0, g_has_nic = 0, g_has_ac97 = 0;
 static uint64_t g_ahci_abar = 0;
 static uint8_t g_xhci_bus = 0, g_xhci_dev = 0, g_xhci_fn = 0;
 static uint64_t g_xhci_bar = 0;
 static uint8_t g_nvme_bus = 0, g_nvme_dev = 0, g_nvme_fn = 0;
 static uint64_t g_nvme_bar = 0;
+static uint8_t g_ac97_bus = 0, g_ac97_dev = 0, g_ac97_fn = 0;
+static uint16_t g_ac97_nam = 0, g_ac97_nabm = 0;
 
 static void pci_scan_all(void) {
     g_pci_count = 0;
-    g_has_ahci = g_has_nvme = g_has_xhci = g_has_nic = 0;
+    g_has_ahci = g_has_nvme = g_has_xhci = g_has_nic = g_has_ac97 = 0;
     g_ahci_abar = 0;
     g_xhci_bar = 0;
     g_nvme_bar = 0;
+    g_ac97_nam = g_ac97_nabm = 0;
 
     for (int bus = 0; bus < 8; bus++) {
         for (int dev = 0; dev < 32; dev++) {
@@ -75,7 +78,7 @@ static void pci_scan_all(void) {
                 uint32_t bar0 = pci_read32((uint8_t)bus, (uint8_t)dev, (uint8_t)fn, 0x10);
                 uint32_t bar5 = pci_read32((uint8_t)bus, (uint8_t)dev, (uint8_t)fn, 0x24);
 
-                if (g_pci_count < PCI_MAX_DEVS && (cls == 1 || cls == 2 || cls == 3 || cls == 0x0C)) {
+                if (g_pci_count < PCI_MAX_DEVS && (cls == 1 || cls == 2 || cls == 3 || cls == 4 || cls == 0x0C)) {
                     PciDevInfo *d = &g_pci_devs[g_pci_count++];
                     d->bus = (uint8_t)bus; d->dev = (uint8_t)dev; d->fn = (uint8_t)fn;
                     d->vendor = vendor; d->device = device;
@@ -110,6 +113,13 @@ static void pci_scan_all(void) {
                     g_xhci_bar = b;
                 }
                 if (cls == 0x02 && sub == 0x00) g_has_nic = 1;
+                if (cls == 0x04 && sub == 0x01 && !g_has_ac97) {
+                    g_has_ac97 = 1;
+                    g_ac97_bus = (uint8_t)bus; g_ac97_dev = (uint8_t)dev; g_ac97_fn = (uint8_t)fn;
+                    uint32_t b1 = pci_read32((uint8_t)bus, (uint8_t)dev, (uint8_t)fn, 0x14);
+                    g_ac97_nam = (uint16_t)(bar0 & 0xFFFCU);
+                    g_ac97_nabm = (uint16_t)(b1 & 0xFFFCU);
+                }
             }
         }
     }

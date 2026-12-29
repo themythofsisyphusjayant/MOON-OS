@@ -1,0 +1,88 @@
+// MOON-OS Audio DSP, RIFF/WAVE Parser & AC97 Mixer Helpers — 100% Freestanding Qasida
+// 16th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+
+fn q_wav_is_riff(b0: int, b1: int, b2: int, b3: int) -> int {
+  if b0 == 82 && b1 == 73 && b2 == 70 && b3 == 70 { return 1; } // "RIFF"
+  return 0;
+}
+
+fn q_wav_is_wave(b0: int, b1: int, b2: int, b3: int) -> int {
+  if b0 == 87 && b1 == 65 && b2 == 86 && b3 == 69 { return 1; } // "WAVE"
+  return 0;
+}
+
+fn q_wav_is_pcm(fmt: int) -> int {
+  if fmt == 1 { return 1; } // WAVE_FORMAT_PCM
+  return 0;
+}
+
+fn q_wav_clamp16(s: int) -> int {
+  if s > 32767 { return 32767; }
+  if s < -32767 { return -32767; }
+  return s;
+}
+
+// Integer triangle wave oscillator in [-amp, +amp] with zero FPU.
+fn q_pcm_tri_sample(phase: int, period: int, amp: int) -> int {
+  let mut per = period;
+  if per < 4 { per = 4; }
+  let p = phase % per;
+  let half = per / 2;
+  let mut tri = 0;
+  if p < half {
+    tri = (p * 2 * amp) / half - amp;
+  } else {
+    tri = amp - ((p - half) * 2 * amp) / half;
+  }
+  return q_wav_clamp16(tri);
+}
+
+// Smooth linear attack (first 10%) + release (last 25%) amplitude envelope.
+fn q_pcm_env(idx: int, total: int, max_amp: int) -> int {
+  if total <= 1 { return 0; }
+  let mut att = total / 10;
+  if att < 1 { att = 1; }
+  let mut rel = total / 4;
+  if rel < 1 { rel = 1; }
+  if idx < att {
+    return (max_amp * idx) / att;
+  }
+  let rem = total - 1 - idx;
+  if rem < rel {
+    return (max_amp * rem) / rel;
+  }
+  return max_amp;
+}
+
+// Convert volume 0..100% to AC97 attenuation register (0x0000 max .. 0x1F1F min, 0x8000 muted).
+fn q_ac97_vol_reg(pct: int) -> int {
+  let mut p = pct;
+  if p < 0 { p = 0; }
+  if p > 100 { p = 100; }
+  if p == 0 { return 32768; } // 0x8000 mute
+  let atten = ((100 - p) * 31) / 100;
+  return ((atten & 63) << 8) | (atten & 63);
+}
+
+fn q_ac97_bdl_samples(nbytes: int) -> int {
+  if nbytes <= 0 { return 0; }
+  return nbytes / 2;
+}
+
+fn q_audio_selftest() -> int {
+  if q_wav_is_riff(82, 73, 70, 70) != 1 || q_wav_is_riff(65, 66, 67, 68) != 0 { return 0; }
+  if q_wav_is_wave(87, 65, 86, 69) != 1 || q_wav_is_wave(82, 73, 70, 70) != 0 { return 0; }
+  if q_wav_is_pcm(1) != 1 || q_wav_is_pcm(3) != 0 { return 0; }
+  if q_wav_clamp16(50000) != 32767 || q_wav_clamp16(-50000) != -32767 { return 0; }
+  if q_pcm_tri_sample(0, 100, 1000) != -1000 { return 0; }
+  if q_pcm_tri_sample(25, 100, 1000) != 0 { return 0; }
+  if q_pcm_tri_sample(50, 100, 1000) != 1000 { return 0; }
+  if q_pcm_env(0, 100, 1000) != 0 || q_pcm_env(50, 100, 1000) != 1000 { return 0; }
+  if q_ac97_vol_reg(0) != 32768 || q_ac97_vol_reg(100) != 0 { return 0; }
+  if q_ac97_bdl_samples(4096) != 2048 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}
