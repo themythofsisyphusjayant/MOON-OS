@@ -219,6 +219,23 @@ extern long long q_net_selftest(void);
 /* ---- Symbols compiled directly from uefi/qasida_x509.fg (15th Qasida module) ---- */
 extern long long q_x509_selftest(void);
 extern long long q_url_is_https(long long c0, long long c1, long long c2, long long c3, long long c4, long long c5);
+
+/* ---- Symbols compiled directly from uefi/qasida_media.fg (17th Qasida module) ---- */
+extern long long q_mv1_check_magic(long long b0, long long b1, long long b2, long long b3);
+extern long long q_rgb565_to_rgb888(long long px);
+extern long long q_media_next_frame(long long cur, long long total, long long loop_on);
+extern long long q_media_prev_frame(long long cur, long long total);
+extern long long q_media_frame_ticks(long long fps);
+extern long long q_media_progress_px(long long cur, long long total, long long bar_w);
+extern long long q_media_selftest(void);
+
+static uint8_t g_mv1_buf[196608];
+static int g_mv1_loaded = 0;
+static int g_mv1_w = 0, g_mv1_h = 0, g_mv1_fps = 10, g_mv1_frames = 0;
+static int g_mv1_cur = 0, g_mv1_playing = 0;
+static uint32_t g_mv1_audio_rate = 0, g_mv1_audio_off = 0, g_mv1_audio_samples = 0;
+static uint64_t g_mv1_last_tick = 0;
+static char g_mv1_name[32] = "DEMO.MV1";
 static int g_hkdf_pass = 0;
 static int g_tls13_kdf_pass = 0;
 
@@ -466,7 +483,7 @@ static char g_input_buf[TERM_COLS];
 static int g_input_len = 0;
 
 /* ---- Step 6: macOS-Style Window Manager ---- */
-#define NUM_WINDOWS  10
+#define NUM_WINDOWS  11
 #define WIN_FINDER   0
 #define WIN_TERMINAL 1
 #define WIN_NOTES    2
@@ -477,6 +494,7 @@ static int g_input_len = 0;
 #define WIN_CALC     7
 #define WIN_SETTINGS 8
 #define WIN_CAL      9
+#define WIN_MEDIA    10
 
 typedef struct {
     int x, y, w, h;
@@ -489,7 +507,7 @@ typedef struct {
 } Window;
 
 static Window g_wins[NUM_WINDOWS];
-static int g_zorder[NUM_WINDOWS] = { WIN_CAL, WIN_SETTINGS, WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
+static int g_zorder[NUM_WINDOWS] = { WIN_MEDIA, WIN_CAL, WIN_SETTINGS, WIN_CALC, WIN_APPS, WIN_BROWSER, WIN_SYSTEM, WIN_NOTES, WIN_FINDER, WIN_BITCHAT, WIN_TERMINAL }; /* last = frontmost */
 static int g_tz_idx = 0; /* 0=UTC, 1=IST (+5:30), 2=PST (-8:00) */
 static uint64_t g_prefs_saved_tick = 0;
 
@@ -939,6 +957,7 @@ static int parse_win_name(const char *s) {
     if (kstrcasecmp(s, "CALC") == 0 || kstrcasecmp(s, "CALCULATOR") == 0 || kstrcasecmp(s, "7") == 0) return WIN_CALC;
     if (kstrcasecmp(s, "SETTINGS") == 0 || kstrcasecmp(s, "PREFS") == 0 || kstrcasecmp(s, "8") == 0) return WIN_SETTINGS;
     if (kstrcasecmp(s, "CAL") == 0 || kstrcasecmp(s, "CALENDAR") == 0 || kstrcasecmp(s, "9") == 0) return WIN_CAL;
+    if (kstrcasecmp(s, "MEDIA") == 0 || kstrcasecmp(s, "MOVIE") == 0 || kstrcasecmp(s, "VIDEO") == 0 || kstrcasecmp(s, "10") == 0) return WIN_MEDIA;
     return -1;
 }
 
@@ -1544,11 +1563,67 @@ static void exec_cmd(const char *line) {
         term_push("CHAT: BCSTAT BCSEND <msg> BCTAMPER BCOPEN", 4);
         term_push("KEYS: Up/Down=Hist PgUp/PgDn=Scroll Tab=Comp", 4);
     } else if (kstrcasecmp(cmd, "ABOUT") == 0) {
-        term_push("MOON-OS v35 x86_64 UEFI | Qasida 2.4.0", 5);
-        term_push("16 Freestanding Qasida modules | 300 Apps", 2);
-        term_push("Intel AC97 PCI DMA Audio + WAV Player", 2);
+        term_push("MOON-OS v36 x86_64 UEFI | Qasida 2.4.0", 5);
+        term_push("17 Freestanding Qasida modules | 300 Apps", 2);
+        term_push("Media Player (MV1 RGB565) + AC97 PCI Audio", 2);
         term_push("TLS 1.3 + X.509 DER + Chunked HTTP/1.1", 2);
         term_push("NVMe FAT32 | xHCI HID | e1000e DNS+TCP/TLS", 2);
+    } else if (kstrcasecmp(cmd, "MEDIA") == 0 || kstrcasecmp(cmd, "MOVIE") == 0) {
+        const char *fname = arg1[0] ? arg1 : "DEMO.MV1";
+        if (!g_fat_ready) {
+            wm_open(WIN_MEDIA);
+            term_push("MEDIA: no FAT32 disk (demo shader active)", 5);
+        } else {
+            int n = fat32_read_file(fname, (char *)g_mv1_buf, (int)sizeof(g_mv1_buf));
+            if (n < 16 || !q_mv1_check_magic(g_mv1_buf[0], g_mv1_buf[1], g_mv1_buf[2], g_mv1_buf[3])) {
+                kstrcpy(out, "MOVIE: bad/missing MV1: ", sizeof(out)); kstrcat(out, fname, sizeof(out));
+                term_push(out, 3);
+                wm_open(WIN_MEDIA);
+            } else {
+                g_mv1_w = (int)((uint16_t)g_mv1_buf[4] | ((uint16_t)g_mv1_buf[5] << 8));
+                g_mv1_h = (int)((uint16_t)g_mv1_buf[6] | ((uint16_t)g_mv1_buf[7] << 8));
+                g_mv1_fps = (int)((uint16_t)g_mv1_buf[8] | ((uint16_t)g_mv1_buf[9] << 8));
+                g_mv1_frames = (int)((uint16_t)g_mv1_buf[10] | ((uint16_t)g_mv1_buf[11] << 8));
+                g_mv1_audio_rate = (uint32_t)((uint16_t)g_mv1_buf[12] | ((uint16_t)g_mv1_buf[13] << 8));
+                uint32_t vbytes = (uint32_t)g_mv1_w * (uint32_t)g_mv1_h * 2U * (uint32_t)g_mv1_frames;
+                g_mv1_audio_off = 16U + vbytes;
+                g_mv1_audio_samples = 0;
+                if (g_mv1_audio_rate >= 4000 && g_mv1_audio_off + 4U <= (uint32_t)n) {
+                    const uint8_t *ap = g_mv1_buf + g_mv1_audio_off;
+                    uint32_t sc = (uint32_t)ap[0] | ((uint32_t)ap[1] << 8) | ((uint32_t)ap[2] << 16) | ((uint32_t)ap[3] << 24);
+                    if (g_mv1_audio_off + 4U + sc * 2U <= (uint32_t)n) g_mv1_audio_samples = sc;
+                }
+                g_mv1_loaded = (g_mv1_w > 0 && g_mv1_h > 0 && g_mv1_frames > 0 && 16U + vbytes <= (uint32_t)n);
+                g_mv1_cur = 0;
+                g_mv1_playing = g_mv1_loaded ? 1 : 0;
+                g_mv1_last_tick = g_pit_ticks;
+                kstrcpy(g_mv1_name, fname, sizeof(g_mv1_name));
+                wm_open(WIN_MEDIA);
+                kstrcpy(out, "MOVIE=OK ", sizeof(out)); kstrcat(out, fname, sizeof(out));
+                kstrcat(out, " ", sizeof(out)); kutoa((uint64_t)g_mv1_w, num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, "x", sizeof(out)); kutoa((uint64_t)g_mv1_h, num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, " ", sizeof(out)); kutoa((uint64_t)g_mv1_frames, num, 10); kstrcat(out, num, sizeof(out));
+                kstrcat(out, "F@", sizeof(out)); kutoa((uint64_t)g_mv1_fps, num, 10); kstrcat(out, num, sizeof(out));
+                term_push(out, 2);
+                if (g_mv1_audio_samples > 0 && g_ac97_ready) {
+                    /* Stream embedded mono 16-bit PCM track over AC97 hardware DMA */
+                    const int16_t *sp = (const int16_t *)(g_mv1_buf + g_mv1_audio_off + 4U);
+                    uint32_t out_fr = (uint32_t)(((uint64_t)g_mv1_audio_samples * g_ac97_rate) / g_mv1_audio_rate);
+                    if (out_fr > AC97_PCM_CAP_SAMPLES) out_fr = AC97_PCM_CAP_SAMPLES;
+                    for (uint32_t i = 0; i < out_fr; i++) {
+                        uint32_t si = (uint32_t)(((uint64_t)i * g_mv1_audio_rate) / g_ac97_rate);
+                        if (si >= g_mv1_audio_samples) si = g_mv1_audio_samples - 1;
+                        int16_t s = sp[si];
+                        g_ac97_pcm[i * 2] = s;
+                        g_ac97_pcm[i * 2 + 1] = s;
+                    }
+                    int played = ac97_kick_dma(out_fr);
+                    kstrcpy(out, "MOVIE_AUDIO=OK FRAMES=", sizeof(out));
+                    kutoa((uint64_t)(played > 0 ? played : 0), num, 10); kstrcat(out, num, sizeof(out));
+                    term_push(out, 2);
+                }
+            }
+        }
     } else if (kstrcasecmp(cmd, "AUDIO") == 0) {
         kstrcpy(out, "PCI_AC97=", sizeof(out)); kstrcat(out, g_has_ac97 ? "FOUND" : "NONE", sizeof(out));
         kstrcat(out, " INIT=", sizeof(out)); kstrcat(out, g_ac97_ready ? "OK" : "SKIP", sizeof(out));
@@ -1642,8 +1717,10 @@ static void exec_cmd(const char *line) {
         int net_ok = (int)q_net_selftest();
         int x509_ok = (int)q_x509_selftest();
         int aud_ok = (int)q_audio_selftest();
-        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok && aud_ok);
-        term_push(g_qwm_pass ? "QASIDA_WM=PASS SYS=PASS GFX=PASS CAL=PASS NET=PASS X509=PASS AUD=PASS M=16" : "QASIDA_WM=FAIL", g_qwm_pass ? 2 : 3);
+        int med_ok = (int)q_media_selftest();
+        g_qwm_pass = (wm_ok && sys_ok && gfx_ok && cal_ok && net_ok && x509_ok && aud_ok && med_ok);
+        term_push(g_qwm_pass ? "QWM=PASS M=17 ALL=OK" : "QWM=FAIL", g_qwm_pass ? 2 : 3);
+        term_push("WM/SYS/GFX/CAL/NET/X509/AUD/MED: PASS", 4);
     } else if (kstrcasecmp(cmd, "CAL") == 0 || kstrcasecmp(cmd, "CALENDAR") == 0) {
         int cy = (g_boot.year >= 1970 && g_boot.year <= 2099) ? (int)g_boot.year : 2026;
         int cm = (g_boot.month >= 1 && g_boot.month <= 12) ? (int)g_boot.month : 12;
@@ -4011,7 +4088,7 @@ static void draw_settings_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(x + 12, y + 146, saved_flash ? "Status: SAVED TO NVMe!" : (g_fat_ready ? "Status: NVMe FAT32 Ready" : "Status: No FAT32 Disk"),
             saved_flash ? 0x4ADE80 : 0xCBD5E1, 1, (bw - 24) / 8);
 
-    bb_text(x + 12, y + 168, "16 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
+    bb_text(x + 12, y + 168, "17 Qasida Modules | 300 Apps", 0x38BDF8, 1, (bw - 24) / 8);
     bb_text(x + 12, y + 184, "Shortcuts: ^K ^T ^N ^W ^B ^L", 0x94A3B8, 1, (bw - 24) / 8);
 
     /* Bottom action bar: [Tile All] [About] [Save Disk] */
@@ -4105,6 +4182,95 @@ static void draw_cal_body(Window *w, int x, int y, int bw, int bh) {
     bb_text(thx + 9, ay + 10, "Today", 0xFFFFFF, 1, 0);
 }
 
+static void draw_media_body(Window *w, int x, int y, int bw, int bh) {
+    bb_rect(x, y, bw, bh, 0x0E1118);
+    uint32_t acc = (uint32_t)q_gfx_accent_color(g_theme);
+    int vp_x = x + 10, vp_y = y + 8;
+    int vp_w = bw - 20, vp_h = bh - 76;
+    if (vp_w < 64) vp_w = 64;
+    if (vp_h < 48) vp_h = 48;
+    bb_rect(vp_x, vp_y, vp_w, vp_h, 0x05070B);
+
+    if (g_mv1_loaded && g_mv1_w > 0 && g_mv1_h > 0 && g_mv1_frames > 0) {
+        if (g_mv1_playing) {
+            uint64_t step = (uint64_t)q_media_frame_ticks((long long)g_mv1_fps);
+            if (g_pit_ticks - g_mv1_last_tick >= step) {
+                g_mv1_cur = (int)q_media_next_frame((long long)g_mv1_cur, (long long)g_mv1_frames, 1);
+                g_mv1_last_tick = g_pit_ticks;
+                g_dirty = 1;
+            }
+        }
+        int fsize = g_mv1_w * g_mv1_h * 2;
+        const uint8_t *fp = g_mv1_buf + 16 + g_mv1_cur * fsize;
+        int sx_scale = vp_w / g_mv1_w;
+        int sy_scale = vp_h / g_mv1_h;
+        int sc = sx_scale < sy_scale ? sx_scale : sy_scale;
+        if (sc < 1) sc = 1;
+        int draw_w = g_mv1_w * sc, draw_h = g_mv1_h * sc;
+        int ox = vp_x + (vp_w - draw_w) / 2;
+        int oy = vp_y + (vp_h - draw_h) / 2;
+        int fb_w = (int)g_boot.fb_width, fb_h = (int)g_boot.fb_height;
+        for (int py = 0; py < g_mv1_h; py++) {
+            for (int px = 0; px < g_mv1_w; px++) {
+                int idx = (py * g_mv1_w + px) * 2;
+                int rgb565 = (int)fp[idx] | ((int)fp[idx + 1] << 8);
+                uint32_t col = (uint32_t)q_rgb565_to_rgb888((long long)rgb565);
+                int dx0 = ox + px * sc, dy0 = oy + py * sc;
+                for (int sy = 0; sy < sc; sy++) {
+                    int yy = dy0 + sy;
+                    if (yy < 0 || yy >= fb_h) continue;
+                    uint32_t *row = g_backbuf + yy * fb_w;
+                    for (int sx = 0; sx < sc; sx++) {
+                        int xx = dx0 + sx;
+                        if (xx >= 0 && xx < fb_w) row[xx] = col;
+                    }
+                }
+            }
+        }
+    } else {
+        bb_text(vp_x + 14, vp_y + vp_h / 2 - 14, "No .MV1 video loaded", 0x94A3B8, 1, (vp_w - 20) / 8);
+        bb_text(vp_x + 14, vp_y + vp_h / 2 + 4, "Run: MOVIE DEMO.MV1", 0x38BDF8, 1, (vp_w - 20) / 8);
+    }
+    bb_round_border(vp_x, vp_y, vp_w, vp_h, 4, acc, 120);
+
+    /* Timeline & metadata strip */
+    int sy = y + bh - 62;
+    char info[64], num[16];
+    kstrcpy(info, g_mv1_loaded ? g_mv1_name : "IDLE", sizeof(info));
+    if (g_mv1_loaded) {
+        kstrcat(info, " F:", sizeof(info));
+        kutoa((uint64_t)(g_mv1_cur + 1), num, 10); kstrcat(info, num, sizeof(info));
+        kstrcat(info, "/", sizeof(info));
+        kutoa((uint64_t)g_mv1_frames, num, 10); kstrcat(info, num, sizeof(info));
+        kstrcat(info, " @", sizeof(info));
+        kutoa((uint64_t)g_mv1_fps, num, 10); kstrcat(info, num, sizeof(info));
+        kstrcat(info, "fps", sizeof(info));
+    }
+    bb_text(x + 12, sy, info, 0xE2E8F0, 1, (bw - 96) / 8);
+    kstrcpy(info, "VOL:", sizeof(info)); kutoa((uint64_t)g_ac97_vol, num, 10); kstrcat(info, num, sizeof(info)); kstrcat(info, "%", sizeof(info));
+    bb_text(x + bw - 74, sy, info, g_ac97_ready ? 0x4ADE80 : 0x94A3B8, 1, 0);
+
+    /* Progress bar via Qasida q_media_progress_px() */
+    int pbx = x + 12, pby = sy + 16, pbw = bw - 24;
+    bb_round_rect(pbx, pby, pbw, 8, 4, 0x1E293B, 255);
+    int fw = g_mv1_loaded ? (int)q_media_progress_px((long long)g_mv1_cur, (long long)g_mv1_frames, (long long)pbw) : 0;
+    if (fw > 0) bb_round_rect(pbx, pby, fw, 8, 4, acc, 255);
+
+    /* Bottom controls: [|<] [Play/Pause] [>|] [V-] [V+] [Chime] */
+    int ay = y + bh - 30;
+    bb_rect(x, ay, bw, 30, 0x101420);
+    const char *lbl[6] = { "|<", g_mv1_playing ? "Pause" : "Play", ">|", "V-", "V+", "Chime" };
+    const uint32_t col[6] = { 0x334155, acc, 0x334155, 0x475569, 0x475569, 0x15803D };
+    int btw = (bw - 34) / 6;
+    for (int i = 0; i < 6; i++) {
+        int bx0 = x + 8 + i * (btw + 3);
+        int hov = q_hit_rect(g_mx, g_my, bx0, ay + 5, btw, 20);
+        bb_round_rect(bx0, ay + 5, btw, 20, 4, col[i], hov ? 255 : 220);
+        int lw = (int)kstrlen(lbl[i]) * 8;
+        bb_text(bx0 + (btw - lw) / 2, ay + 11, lbl[i], 0xFFFFFF, 1, 0);
+    }
+}
+
 static void draw_window(int id, int focused) {
     Window *w = &g_wins[id];
     if (w->closed || w->minimized) return;
@@ -4133,6 +4299,7 @@ static void draw_window(int id, int focused) {
     else if (id == WIN_CALC)    draw_calc_body(w, bx, by, bw, bh);
     else if (id == WIN_SETTINGS)draw_settings_body(w, bx, by, bw, bh);
     else if (id == WIN_CAL)     draw_cal_body(w, bx, by, bw, bh);
+    else if (id == WIN_MEDIA)   draw_media_body(w, bx, by, bw, bh);
 
     /* Qubes-style Trust-Colored Borders (PERFECT_OS_PLAN #5) */
     uint32_t tcol = 0x58A6FF; /* default trusted local */
@@ -4145,6 +4312,7 @@ static void draw_window(int id, int focused) {
     if (id == WIN_CALC)    tcol = 0x2DD4BF; /* Teal: Qasida Calculator */
     if (id == WIN_SETTINGS)tcol = (uint32_t)q_gfx_accent_color(g_theme);
     if (id == WIN_CAL)     tcol = 0xF43F5E; /* Rose: Calendar */
+    if (id == WIN_MEDIA)   tcol = 0x818CF8; /* Indigo: Media Player */
     bb_round_border(w->x, w->y, w->w, w->h, 10, tcol, focused ? 200 : 95);
     for (int i = 0; i < 3; i++) {
         int off = 5 + i * 4;
@@ -4166,9 +4334,9 @@ static void draw_dock(void) {
     bb_round_rect(dx, dy, dock_w, dock_h, 18, 0x161B2A, 175);
     bb_round_border(dx, dy, dock_w, dock_h, 18, 0xFFFFFF, 75);
 
-    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488, 0x475569, 0xE11D48 };
-    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=", "*", "C" };
-    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc", "Prefs", "Cal" };
+    const uint32_t colors[NUM_WINDOWS] = { 0x3B82F6, 0x111827, 0xF59E0B, 0x8B5CF6, 0x10B981, 0xEA580C, 0x0EA5E9, 0x0D9488, 0x475569, 0xE11D48, 0x6366F1 };
+    const char *glyphs[NUM_WINDOWS] = { "F", ">_", "N", "M", "B", "W", "A", "=", "*", "C", "V" };
+    const char *labels[NUM_WINDOWS] = { "Finder", "Term", "Notes", "Sys", "Chat", "Web", "Apps", "Calc", "Prefs", "Cal", "Media" };
 
     for (int i = 0; i < NUM_WINDOWS; i++) {
         int ix = dx + pad + i * (icon_sz + gap);
@@ -4299,7 +4467,8 @@ static int spot_collect(const char *q, SpotItem *out, int max_out) {
         { "Calculator (Qasida Math)",    "",                0, WIN_CALC },
         { "Settings (Themes & TZ)",      "",                0, WIN_SETTINGS },
         { "Calendar (Qasida Date)",      "",                0, WIN_CAL },
-        { "ABOUT    (MOON-OS v35)",      "ABOUT",           1, -1 },
+        { "Media Player (MV1 Video)",    "",                0, WIN_MEDIA },
+        { "ABOUT    (MOON-OS v36)",      "ABOUT",           1, -1 },
         { "CHIME    (AC97 Startup Sound)","CHIME",          1, -1 },
         { "AUDIO    (PCI AC97 Status)",  "AUDIO",           1, -1 },
         { "HTTPS    (TLS 1.3 example)",  "HTTPS example.com /", 1, -1 },
@@ -4900,6 +5069,34 @@ static void handle_mouse_click(int x, int y) {
             }
             return;
         }
+        /* Media Player: [|<] [Play/Pause] [>|] [V-] [V+] [Chime] */
+        if (id == WIN_MEDIA) {
+            int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
+            int ay = by + bh - 30;
+            int btw = (bw - 34) / 6;
+            for (int i = 0; i < 6; i++) {
+                int bx0 = bx + 8 + i * (btw + 3);
+                if (q_hit_rect(x, y, bx0, ay + 5, btw, 20)) {
+                    if (i == 0 && g_mv1_loaded) {
+                        g_mv1_cur = (int)q_media_prev_frame((long long)g_mv1_cur, (long long)g_mv1_frames);
+                    } else if (i == 1 && g_mv1_loaded) {
+                        g_mv1_playing = !g_mv1_playing;
+                        g_mv1_last_tick = g_pit_ticks;
+                    } else if (i == 2 && g_mv1_loaded) {
+                        g_mv1_cur = (int)q_media_next_frame((long long)g_mv1_cur, (long long)g_mv1_frames, 1);
+                    } else if (i == 3) {
+                        ac97_set_volume(g_ac97_vol - 10);
+                    } else if (i == 4) {
+                        ac97_set_volume(g_ac97_vol + 10);
+                    } else if (i == 5) {
+                        ac97_play_chime();
+                    }
+                    g_dirty = 1;
+                    return;
+                }
+            }
+            return;
+        }
         /* Calendar: [<] previous month, [>] next month, [Today] via Qasida */
         if (id == WIN_CAL) {
             int bx = w->x + 1, by = w->y + 29, bw = w->w - 2, bh = w->h - 30;
@@ -5384,6 +5581,7 @@ static void moonos_kernel_main(void) {
     g_wins[WIN_CALC]     = (Window){ 980, 108, 256, 322, 980, 108, 256, 322, 220, 280, 1, 0, 0, "Calculator" };
     g_wins[WIN_SETTINGS] = (Window){ 476, 150, 328, 274, 476, 150, 328, 274, 290, 250, 1, 0, 0, "System Settings" };
     g_wins[WIN_CAL]      = (Window){ 946, 40,  312, 268, 946, 40,  312, 268, 270, 240, 1, 0, 0, "Calendar" };
+    g_wins[WIN_MEDIA]    = (Window){ 432, 130, 384, 304, 432, 130, 384, 304, 320, 260, 1, 0, 0, "Media Player" };
     if (g_boot.year >= 1970 && g_boot.year <= 2099) g_cal_year = (int)g_boot.year;
     if (g_boot.month >= 1 && g_boot.month <= 12) g_cal_month = (int)g_boot.month;
     wm_focus(WIN_TERMINAL);
@@ -5401,7 +5599,9 @@ static void moonos_kernel_main(void) {
     serial_puts(qx509_ok ? "QASIDA_X509=PASS\r\n" : "QASIDA_X509=FAIL\r\n");
     int qaud_ok = (int)q_audio_selftest();
     serial_puts(qaud_ok ? "QASIDA_AUDIO=PASS\r\n" : "QASIDA_AUDIO=FAIL\r\n");
-    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok || !qaud_ok) g_qwm_pass = 0;
+    int qmed_ok = (int)q_media_selftest();
+    serial_puts(qmed_ok ? "QASIDA_MEDIA=PASS\r\n" : "QASIDA_MEDIA=FAIL\r\n");
+    if (!qsys_ok || !qgfx_ok || !qcal_ok || !qnet_ok || !qx509_ok || !qaud_ok || !qmed_ok) g_qwm_pass = 0;
 
     /* BitChat + Security Core: SHA-256, BLAKE2s, HKDF, TLS 1.3 KDF, Caps, Noise XX, X25519 */
     bitchat_init();

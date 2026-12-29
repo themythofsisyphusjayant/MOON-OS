@@ -1,0 +1,69 @@
+// MOON-OS Media Container (MV1), RGB565 Decoder & Playback Timeline — 100% Freestanding Qasida
+// 17th freestanding Qasida 2.4.0 module linked directly into BOOTX64.EFI.
+
+fn q_mv1_check_magic(b0: int, b1: int, b2: int, b3: int) -> int {
+  if b0 == 77 && b1 == 86 && b2 == 49 && b3 == 0 { return 1; } // "MV1\0"
+  return 0;
+}
+
+// Convert 16-bit RGB565 pixel to 24-bit 0x00RRGGBB with full bit replication.
+fn q_rgb565_to_rgb888(px: int) -> int {
+  let u = px & 65535;
+  let r5 = (u >> 11) & 31;
+  let g6 = (u >> 5) & 63;
+  let b5 = u & 31;
+  let r = (r5 << 3) | (r5 >> 2);
+  let g = (g6 << 2) | (g6 >> 4);
+  let b = (b5 << 3) | (b5 >> 2);
+  return (r << 16) | (g << 8) | b;
+}
+
+fn q_media_next_frame(cur: int, total: int, loop_on: int) -> int {
+  if total <= 0 { return 0; }
+  let nxt = cur + 1;
+  if nxt >= total {
+    if loop_on != 0 { return 0; }
+    return total - 1;
+  }
+  return nxt;
+}
+
+fn q_media_prev_frame(cur: int, total: int) -> int {
+  if total <= 0 { return 0; }
+  if cur <= 0 { return total - 1; }
+  return cur - 1;
+}
+
+// Convert FPS to 100 Hz PIT tick interval (clamped [1, 100]).
+fn q_media_frame_ticks(fps: int) -> int {
+  let mut f = fps;
+  if f < 1 { f = 1; }
+  if f > 60 { f = 60; }
+  let mut t = 100 / f;
+  if t < 1 { t = 1; }
+  return t;
+}
+
+fn q_media_progress_px(cur: int, total: int, bar_w: int) -> int {
+  if total <= 1 || bar_w <= 0 { return 0; }
+  let mut px = (cur * bar_w) / (total - 1);
+  if px < 0 { px = 0; }
+  if px > bar_w { px = bar_w; }
+  return px;
+}
+
+fn q_media_selftest() -> int {
+  if q_mv1_check_magic(77, 86, 49, 0) != 1 || q_mv1_check_magic(65, 66, 67, 68) != 0 { return 0; }
+  if q_rgb565_to_rgb888(63488) != 16711680 { return 0; } // pure red 0xF800 -> 0xFF0000
+  if q_rgb565_to_rgb888(2016) != 65280 { return 0; }     // pure green 0x07E0 -> 0x00FF00
+  if q_rgb565_to_rgb888(31) != 255 { return 0; }         // pure blue 0x001F -> 0x0000FF
+  if q_media_next_frame(11, 12, 1) != 0 || q_media_next_frame(11, 12, 0) != 11 { return 0; }
+  if q_media_prev_frame(0, 12) != 11 || q_media_prev_frame(5, 12) != 4 { return 0; }
+  if q_media_frame_ticks(10) != 10 || q_media_frame_ticks(100) != 1 { return 0; }
+  if q_media_progress_px(5, 11, 200) != 100 { return 0; }
+  return 1;
+}
+
+fn main() -> int {
+  return 0;
+}
