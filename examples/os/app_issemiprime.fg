@@ -1,0 +1,31 @@
+// issemiprime — daily-ten 29 Dec 2026 (OS track).
+// 1 if n is a product of exactly two primes, counted with
+// multiplicity, else 0.
+// issemiprime(4)=1; issemiprime(6)=1; issemiprime(12)=0;
+// issemiprime(7)=0.
+fn issemiprime(n: int) -> int {
+    let mut rest: int = n;
+    let mut count: int = 0;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            count = count + 1;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        count = count + 1;
+    }
+    if count == 2 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issemiprime(4));
+    println(issemiprime(6));
+    println(issemiprime(12));
+    println(issemiprime(7));
+}

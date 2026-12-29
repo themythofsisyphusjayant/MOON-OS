@@ -1,0 +1,36 @@
+// nthprime — daily-ten 29 Dec 2026 (OS track).
+// The n-th prime, 1-indexed (nthprime(1)=2).
+// nthprime(1)=2; nthprime(6)=13; nthprime(10)=29;
+// nthprime(25)=97.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn nthprime(n: int) -> int {
+    let mut count: int = 0;
+    let mut c: int = 1;
+    while count < n {
+        c = c + 1;
+        if isprime(c) == 1 {
+            count = count + 1;
+        }
+    }
+    return c;
+}
+
+fn main() {
+    println(nthprime(1));
+    println(nthprime(6));
+    println(nthprime(10));
+    println(nthprime(25));
+}

@@ -1,0 +1,39 @@
+// ispernicious — daily-ten 29 Dec 2026 (OS track).
+// 1 if the number of 1 bits in the binary expansion of n
+// is prime (pernicious number), else 0.
+// ispernicious(1)=0; ispernicious(3)=1;
+// ispernicious(7)=1; ispernicious(15)=0.
+fn popcount(n: int) -> int {
+    let mut rest: int = n;
+    let mut count: int = 0;
+    while rest > 0 {
+        count = count + rest % 2;
+        rest = rest / 2;
+    }
+    return count;
+}
+
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn ispernicious(n: int) -> int {
+    return isprime(popcount(n));
+}
+
+fn main() {
+    println(ispernicious(1));
+    println(ispernicious(3));
+    println(ispernicious(7));
+    println(ispernicious(15));
+}

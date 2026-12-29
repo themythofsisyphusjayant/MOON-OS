@@ -1,0 +1,34 @@
+// iskrishnamurthy — daily-ten 29 Dec 2026 (OS track).
+// 1 if n equals the sum of the factorials of its decimal
+// digits, else 0.
+// iskrishnamurthy(145)=1; iskrishnamurthy(146)=0;
+// iskrishnamurthy(40585)=1; iskrishnamurthy(10)=0.
+fn factorial(n: int) -> int {
+    let mut result: int = 1;
+    let mut i: int = 2;
+    while i <= n {
+        result = result * i;
+        i = i + 1;
+    }
+    return result;
+}
+
+fn iskrishnamurthy(n: int) -> int {
+    let mut rest: int = n;
+    let mut total: int = 0;
+    while rest > 0 {
+        total = total + factorial(rest % 10);
+        rest = rest / 10;
+    }
+    if total == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(iskrishnamurthy(145));
+    println(iskrishnamurthy(146));
+    println(iskrishnamurthy(40585));
+    println(iskrishnamurthy(10));
+}
