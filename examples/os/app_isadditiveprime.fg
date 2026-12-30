@@ -1,0 +1,41 @@
+// isadditiveprime — daily-ten 30 Dec 2026 (OS track).
+// 1 if n is prime and the sum of its decimal digits is also
+// prime (additive prime), else 0.
+// isadditiveprime(23)=1; isadditiveprime(29)=1;
+// isadditiveprime(31)=0; isadditiveprime(43)=1.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn isadditiveprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    let mut rest: int = n;
+    let mut total: int = 0;
+    while rest > 0 {
+        total = total + rest % 10;
+        rest = rest / 10;
+    }
+    if isprime(total) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isadditiveprime(23));
+    println(isadditiveprime(29));
+    println(isadditiveprime(31));
+    println(isadditiveprime(43));
+}

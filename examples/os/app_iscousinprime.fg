@@ -1,0 +1,31 @@
+// iscousinprime — daily-ten 30 Dec 2026 (OS track).
+// 1 if n and n + 4 are both prime (cousin prime), else 0.
+// iscousinprime(3)=1; iscousinprime(7)=1;
+// iscousinprime(11)=0; iscousinprime(13)=1.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn iscousinprime(n: int) -> int {
+    if isprime(n) == 1 && isprime(n + 4) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(iscousinprime(3));
+    println(iscousinprime(7));
+    println(iscousinprime(11));
+    println(iscousinprime(13));
+}

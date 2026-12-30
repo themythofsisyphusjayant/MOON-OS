@@ -1,0 +1,23 @@
+// isodious — daily-ten 30 Dec 2026 (OS track).
+// 1 if popcount(n) is odd (odious number), else 0.
+// isodious(1)=1; isodious(3)=0; isodious(7)=1;
+// isodious(15)=0.
+fn isodious(n: int) -> int {
+    let mut rest: int = n;
+    let mut count: int = 0;
+    while rest > 0 {
+        count = count + rest % 2;
+        rest = rest / 2;
+    }
+    if count % 2 == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isodious(1));
+    println(isodious(3));
+    println(isodious(7));
+    println(isodious(15));
+}

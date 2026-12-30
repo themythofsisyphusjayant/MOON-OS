@@ -1,0 +1,32 @@
+// issophiegermain — daily-ten 30 Dec 2026 (OS track).
+// 1 if n and 2n + 1 are both prime (Sophie Germain prime),
+// else 0.
+// issophiegermain(11)=1; issophiegermain(13)=0;
+// issophiegermain(23)=1; issophiegermain(7)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn issophiegermain(n: int) -> int {
+    if isprime(n) == 1 && isprime(2 * n + 1) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issophiegermain(11));
+    println(issophiegermain(13));
+    println(issophiegermain(23));
+    println(issophiegermain(7));
+}

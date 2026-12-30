@@ -1,0 +1,30 @@
+// ishumble — daily-ten 30 Dec 2026 (OS track).
+// 1 if n >= 1 and every prime factor of n is in {2, 3, 5, 7}
+// (7-smooth / humble number), else 0.
+// ishumble(49)=1; ishumble(77)=0; ishumble(100)=1;
+// ishumble(121)=0.
+fn ishumble(n: int) -> int {
+    if n < 1 {
+        return 0;
+    }
+    let mut rest: int = n;
+    let mut primes: [int] = [2, 3, 5, 7];
+    let mut i: int = 0;
+    while i < len(primes) {
+        while rest % primes[i] == 0 {
+            rest = rest / primes[i];
+        }
+        i = i + 1;
+    }
+    if rest == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(ishumble(49));
+    println(ishumble(77));
+    println(ishumble(100));
+    println(ishumble(121));
+}

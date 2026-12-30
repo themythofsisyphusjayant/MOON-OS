@@ -1,0 +1,53 @@
+// iscircularprime — daily-ten 30 Dec 2026 (OS track).
+// 1 if every rotation of the decimal digits of n is prime
+// (circular prime), else 0.
+// iscircularprime(197)=1; iscircularprime(191)=0;
+// iscircularprime(113)=1; iscircularprime(101)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn iscircularprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut place: int = 1;
+    let mut d: int = 0;
+    let mut rest: int = n;
+    while rest > 0 {
+        d = d + 1;
+        rest = rest / 10;
+    }
+    let mut i: int = 1;
+    while i < d {
+        place = place * 10;
+        i = i + 1;
+    }
+    let mut rot: int = n;
+    i = 0;
+    while i < d {
+        if isprime(rot) == 0 {
+            return 0;
+        }
+        rot = rot % 10 * place + rot / 10;
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn main() {
+    println(iscircularprime(197));
+    println(iscircularprime(191));
+    println(iscircularprime(113));
+    println(iscircularprime(101));
+}

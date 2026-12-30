@@ -1,0 +1,37 @@
+// issquaretriangular — daily-ten 30 Dec 2026 (OS track).
+// 1 if n >= 1 is both a perfect square and a triangular
+// number (square triangular number), else 0.
+// issquaretriangular(36)=1; issquaretriangular(1225)=1;
+// issquaretriangular(100)=0; issquaretriangular(15)=0.
+fn issquaretriangular(n: int) -> int {
+    if n < 1 {
+        return 0;
+    }
+    let mut square: int = 0;
+    let mut r: int = 1;
+    while r * r <= n {
+        if r * r == n {
+            square = 1;
+        }
+        r = r + 1;
+    }
+    let mut triangular: int = 0;
+    let mut m: int = 1;
+    while m * (m + 1) / 2 <= n {
+        if m * (m + 1) / 2 == n {
+            triangular = 1;
+        }
+        m = m + 1;
+    }
+    if square == 1 && triangular == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issquaretriangular(36));
+    println(issquaretriangular(1225));
+    println(issquaretriangular(100));
+    println(issquaretriangular(15));
+}
