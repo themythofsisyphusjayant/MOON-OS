@@ -1,0 +1,24 @@
+// isduck — daily-ten 31 Dec 2026 (OS track).
+// 1 if n > 0 and its decimal form contains a zero digit
+// (duck number), else 0.
+// isduck(101)=1; isduck(111)=0; isduck(100)=1; isduck(123)=0.
+fn isduck(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let mut rest: int = n;
+    while rest > 0 {
+        if rest % 10 == 0 {
+            return 1;
+        }
+        rest = rest / 10;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isduck(101));
+    println(isduck(111));
+    println(isduck(100));
+    println(isduck(123));
+}

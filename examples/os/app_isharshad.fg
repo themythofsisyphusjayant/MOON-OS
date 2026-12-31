@@ -1,0 +1,27 @@
+// isharshad — daily-ten 31 Dec 2026 (OS track).
+// 1 if n > 0 is divisible by the sum of its decimal digits
+// (Harshad number), else 0.
+// isharshad(18)=1; isharshad(19)=0; isharshad(21)=1;
+// isharshad(25)=0.
+fn isharshad(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let mut rest: int = n;
+    let mut total: int = 0;
+    while rest > 0 {
+        total = total + rest % 10;
+        rest = rest / 10;
+    }
+    if total > 0 && n % total == 0 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isharshad(18));
+    println(isharshad(19));
+    println(isharshad(21));
+    println(isharshad(25));
+}

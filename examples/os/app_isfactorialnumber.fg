@@ -1,0 +1,26 @@
+// isfactorialnumber — daily-ten 31 Dec 2026 (OS track).
+// 1 if n = k! for some k >= 1 (factorial number), else 0.
+// isfactorialnumber(24)=1; isfactorialnumber(25)=0;
+// isfactorialnumber(120)=1; isfactorialnumber(100)=0.
+fn isfactorialnumber(n: int) -> int {
+    if n < 1 {
+        return 0;
+    }
+    let mut fact: int = 1;
+    let mut k: int = 1;
+    while fact <= n {
+        if fact == n {
+            return 1;
+        }
+        k = k + 1;
+        fact = fact * k;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isfactorialnumber(24));
+    println(isfactorialnumber(25));
+    println(isfactorialnumber(120));
+    println(isfactorialnumber(100));
+}

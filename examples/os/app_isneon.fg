@@ -1,0 +1,26 @@
+// isneon — daily-ten 31 Dec 2026 (OS track).
+// 1 if n >= 0 and the sum of the decimal digits of n * n
+// equals n (neon number), else 0.
+// isneon(9)=1; isneon(8)=0; isneon(1)=1; isneon(2)=0.
+fn isneon(n: int) -> int {
+    if n < 0 {
+        return 0;
+    }
+    let mut rest: int = n * n;
+    let mut total: int = 0;
+    while rest > 0 {
+        total = total + rest % 10;
+        rest = rest / 10;
+    }
+    if total == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isneon(9));
+    println(isneon(8));
+    println(isneon(1));
+    println(isneon(2));
+}

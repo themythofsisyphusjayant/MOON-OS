@@ -1,0 +1,41 @@
+// isemirp — daily-ten 31 Dec 2026 (OS track).
+// 1 if n is prime, its decimal reversal is prime, and the
+// reversal differs from n (emirp), else 0.
+// isemirp(13)=1; isemirp(11)=0; isemirp(17)=1;
+// isemirp(19)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn isemirp(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    let mut rest: int = n;
+    let mut rev: int = 0;
+    while rest > 0 {
+        rev = rev * 10 + rest % 10;
+        rest = rest / 10;
+    }
+    if rev != n && isprime(rev) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isemirp(13));
+    println(isemirp(11));
+    println(isemirp(17));
+    println(isemirp(19));
+}

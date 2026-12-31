@@ -1,0 +1,30 @@
+// isautomorphic — daily-ten 31 Dec 2026 (OS track).
+// 1 if n >= 0 and n * n ends with the decimal digits of n
+// (automorphic number), else 0.
+// isautomorphic(5)=1; isautomorphic(6)=1;
+// isautomorphic(7)=0; isautomorphic(25)=1.
+fn isautomorphic(n: int) -> int {
+    if n < 0 {
+        return 0;
+    }
+    let mut width: int = 1;
+    let mut rest: int = n;
+    if rest == 0 {
+        width = 10;
+    }
+    while rest > 0 {
+        width = width * 10;
+        rest = rest / 10;
+    }
+    if n * n % width == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isautomorphic(5));
+    println(isautomorphic(6));
+    println(isautomorphic(7));
+    println(isautomorphic(25));
+}

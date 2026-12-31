@@ -30,7 +30,7 @@ flowchart TD
     FS["Filesystem — VFS in RAM, FS v1, FS v2 + delete"]
     SCHED["Processes + preemptive scheduler + idle task"]
     NET["Networking — loopback, SLIP over UART"]
-    APPS["Apps — Finder, Terminal, shell REPL, ANSI GUI, 430 native apps"]
+    APPS["Apps — Finder, Terminal, shell REPL, ANSI GUI, 440 native apps"]
     CPU --> HAL --> DRV --> ALLOC --> FS --> SCHED --> NET --> APPS
 ```
 
@@ -40,19 +40,19 @@ The language is the foundation: Qasida's freestanding mode (`--freestanding`), r
 
 ## Contents
 
-Counted from this tree, 30 Dec 2026 (re-verified for this README):
+Counted from this tree, 31 Dec 2026 (re-verified for this README):
 
 | Measure | Value |
 |---|---|
-| Qasida sources | 555 `.fg` files — 28,494 lines |
+| Qasida sources | 565 `.fg` files — 28,786 lines |
 | Kernel sources | 125 `kernel_*.fg` — 18,088 lines |
-| App sources | 430 `app_*.fg` — 10,406 lines |
+| App sources | 440 `app_*.fg` — 10,698 lines |
 | Unified kernel | `kernel_unified.fg` — 866 lines |
-| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 39 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–30 Dec 2026) |
+| Test files | 127 `test_kernel_*.py` — 9,350 lines, plus 40 daily app-batch tests (13–20 Nov + 28 Nov–6 Dec + 9–31 Dec 2026) |
 
 ![Lines of Qasida by component](docs/composition.png)
 
-The kernels dominate the tree (18,088 of 28,494 lines); the 430 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
+The kernels dominate the tree (18,088 of 28,786 lines); the 440 app sources are small, single-purpose programs — each one a Unix-style utility reimplemented in Qasida.
 
 ## Progress
 
@@ -63,11 +63,11 @@ The kernels dominate the tree (18,088 of 28,494 lines); the 430 app sources are 
 | Unified kernel | All Phase F subsystems in one kernel, one memory map; idle task integrated 13 Nov 2026 |
 | Desktop | Interactive desktop (pointer, drag, close, live clock), Finder, Terminal — SOC2-only tests, currently skipped (see below) |
 | Idle task (13 Nov 2026) | `sleep()` with no ready task now blocks instead of resuming immediately |
-| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–30 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
+| Daily app batches (13–20 Nov + 28 Nov–6 Dec + 9–31 Dec 2026) | 10 native OS apps per day, each with a test asserting exact stdout under both compilers |
 
-### Daily app batches — 390 apps in 39 days
+### Daily app batches — 400 apps in 40 days
 
-Three hundred and ninety of the 430 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–30 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
+Four hundred of the 440 app sources landed 13–20 Nov, 28 Nov–6 Dec and 9–31 Dec 2026, ten a day, each batch pushed the same day with its test (`tests/test_daily_YYYYMMDD_os.py`, 40 checks, 0 failures, both compilers — per each batch's push commit). The 17–18 Nov push covered two days' batches (20 apps) in one commit.
 
 | Date | Apps (10 per day) |
 |---|---|
@@ -110,6 +110,7 @@ Three hundred and ninety of the 430 app sources landed 13–20 Nov, 28 Nov–6 D
 | 28 Dec | carmichael, squarefree, largestprimefactor, smallestprimefactor, nextprime, prevprime, divisorsumsq, divisorproduct, isabundant, isperfect |
 | 29 Dec | isdeficient, issemiprime, issphenic, nthprime, sumprimes, ispoweroftwo, iskrishnamurthy, issmithnumber, isevil, ispernicious |
 | 30 Dec | isodious, iskaprekar, iskeith, ishumble, isperfectpower, iscircularprime, issophiegermain, iscousinprime, isadditiveprime, issquaretriangular |
+| 31 Dec | isemirp, istwinprime, issexyprime, isharshad, isautomorphic, isneon, isspy, isduck, ispronic, isfactorialnumber |
 
 ![Cumulative native OS apps, 13–20 Nov 2026](docs/growth.png)
 
@@ -188,6 +189,8 @@ Fresh full standalone run, 28 Dec 2026 (same runner, `blackmoon-iso/os-20261228/
 Fresh full standalone run, 29 Dec 2026 (same runner, `blackmoon-iso/os-20261229/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 188.8 s** — the kernel suite is unchanged-green after the 29 Dec app batch. The 29 Dec batch itself is covered by its own test, `tests/test_daily_20261229_os.py` — **40 checks, 0 failures, both compilers** (isdeficient, issemiprime, issphenic, nthprime, sumprimes, ispoweroftwo, iskrishnamurthy, issmithnumber, isevil, ispernicious).
 
 Fresh full standalone run, 30 Dec 2026 (same runner, `blackmoon-iso/os-20261230/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 215.1 s** — the kernel suite is unchanged-green after the 30 Dec app batch. The 30 Dec batch itself is covered by its own test, `tests/test_daily_20261230_os.py` — **40 checks, 0 failures, both compilers** (isodious, iskaprekar, iskeith, ishumble, isperfectpower, iscircularprime, issophiegermain, iscousinprime, isadditiveprime, issquaretriangular).
+
+Fresh full standalone run, 31 Dec 2026 (same runner, `blackmoon-iso/os-20261231/os_fullrun.log`): **118 pass / 0 fail / 9 skip of 127 kernel tests, 37.9 s** — the kernel suite is unchanged-green after the 31 Dec app batch. The 31 Dec batch itself is covered by its own test, `tests/test_daily_20261231_os.py` — **40 checks, 0 failures, both compilers** (isemirp, istwinprime, issexyprime, isharshad, isautomorphic, isneon, isspy, isduck, ispronic, isfactorialnumber).
 
 ## Reproduce
 

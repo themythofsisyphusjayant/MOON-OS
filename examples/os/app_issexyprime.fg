@@ -1,0 +1,31 @@
+// issexyprime — daily-ten 31 Dec 2026 (OS track).
+// 1 if n and n + 6 are both prime (sexy prime), else 0.
+// issexyprime(5)=1; issexyprime(7)=1; issexyprime(13)=1;
+// issexyprime(19)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn issexyprime(n: int) -> int {
+    if isprime(n) == 1 && isprime(n + 6) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issexyprime(5));
+    println(issexyprime(7));
+    println(issexyprime(13));
+    println(issexyprime(19));
+}

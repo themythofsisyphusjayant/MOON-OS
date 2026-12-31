@@ -1,0 +1,31 @@
+// isspy — daily-ten 31 Dec 2026 (OS track).
+// 1 if n >= 0 and the sum of its decimal digits equals the
+// product of its decimal digits (spy number), else 0.
+// isspy(22)=1; isspy(23)=0; isspy(1124)=1; isspy(111)=0.
+fn isspy(n: int) -> int {
+    if n < 0 {
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
+    let mut rest: int = n;
+    let mut total: int = 0;
+    let mut prod: int = 1;
+    while rest > 0 {
+        total = total + rest % 10;
+        prod = prod * (rest % 10);
+        rest = rest / 10;
+    }
+    if total == prod {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isspy(22));
+    println(isspy(23));
+    println(isspy(1124));
+    println(isspy(111));
+}
