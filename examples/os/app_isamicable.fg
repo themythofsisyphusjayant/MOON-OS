@@ -1,0 +1,36 @@
+// isamicable - daily-ten 1 Jan 2027 (OS track).
+// 1 if n has an amicable partner m != n with proper-
+// divisor sums s(n) = m and s(m) = n, else 0.
+// isamicable(220)=1; isamicable(284)=1; isamicable(6)=0; isamicable(25)=0.
+fn properdivisorsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d < n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn isamicable(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let partner: int = properdivisorsum(n);
+    if partner <= 0 || partner == n {
+        return 0;
+    }
+    if properdivisorsum(partner) == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isamicable(220));
+    println(isamicable(284));
+    println(isamicable(6));
+    println(isamicable(25));
+}

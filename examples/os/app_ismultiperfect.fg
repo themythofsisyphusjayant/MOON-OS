@@ -1,0 +1,33 @@
+// ismultiperfect - daily-ten 1 Jan 2027 (OS track).
+// 1 if sigma(n) is a multiple of n with quotient at
+// least 3 (multiply perfect), else 0.
+// ismultiperfect(120)=1; ismultiperfect(6)=0; ismultiperfect(672)=1; ismultiperfect(28)=0.
+fn divisorsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn ismultiperfect(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let total: int = divisorsum(n);
+    if total % n == 0 && total / n >= 3 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(ismultiperfect(120));
+    println(ismultiperfect(6));
+    println(ismultiperfect(672));
+    println(ismultiperfect(28));
+}

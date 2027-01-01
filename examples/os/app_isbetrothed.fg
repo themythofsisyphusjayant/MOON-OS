@@ -1,0 +1,36 @@
+// isbetrothed - daily-ten 1 Jan 2027 (OS track).
+// 1 if n has a betrothed partner m != n with proper-divisor
+// sums s(n) = m + 1 and s(m) = n + 1, else 0.
+// isbetrothed(48)=1; isbetrothed(75)=1; isbetrothed(220)=0; isbetrothed(6)=0.
+fn properdivisorsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d < n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn isbetrothed(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let partner: int = properdivisorsum(n) - 1;
+    if partner <= 0 || partner == n {
+        return 0;
+    }
+    if properdivisorsum(partner) == n + 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isbetrothed(48));
+    println(isbetrothed(75));
+    println(isbetrothed(220));
+    println(isbetrothed(6));
+}

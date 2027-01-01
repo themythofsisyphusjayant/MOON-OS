@@ -1,0 +1,32 @@
+// issuperperfect - daily-ten 1 Jan 2027 (OS track).
+// 1 if sigma(sigma(n)) = 2n where sigma is the sum of
+// all divisors (superperfect), else 0.
+// issuperperfect(2)=1; issuperperfect(4)=1; issuperperfect(16)=1; issuperperfect(6)=0.
+fn divisorsum(n: int) -> int {
+    let mut total: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            total = total + d;
+        }
+        d = d + 1;
+    }
+    return total;
+}
+
+fn issuperperfect(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    if divisorsum(divisorsum(n)) == 2 * n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issuperperfect(2));
+    println(issuperperfect(4));
+    println(issuperperfect(16));
+    println(issuperperfect(6));
+}

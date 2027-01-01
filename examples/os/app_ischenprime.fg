@@ -1,0 +1,54 @@
+// ischenprime - daily-ten 1 Jan 2027 (OS track).
+// 1 if n is prime and n + 2 is prime or semiprime
+// (Chen prime), else 0.
+// ischenprime(5)=1; ischenprime(7)=1; ischenprime(43)=0; ischenprime(47)=1.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn primefactorcount(n: int) -> int {
+    let mut count: int = 0;
+    let mut rest: int = n;
+    let mut p: int = 2;
+    while p * p <= rest {
+        while rest % p == 0 {
+            count = count + 1;
+            rest = rest / p;
+        }
+        p = p + 1;
+    }
+    if rest > 1 {
+        count = count + 1;
+    }
+    return count;
+}
+
+fn ischenprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    if isprime(n + 2) == 1 {
+        return 1;
+    }
+    if primefactorcount(n + 2) == 2 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(ischenprime(5));
+    println(ischenprime(7));
+    println(ischenprime(43));
+    println(ischenprime(47));
+}

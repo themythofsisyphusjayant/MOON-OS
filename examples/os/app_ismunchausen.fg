@@ -1,0 +1,43 @@
+// ismunchausen - daily-ten 1 Jan 2027 (OS track).
+// 1 if n equals the sum of its decimal digits each raised
+// to its own power (Munchausen number, 0^0 taken as 0),
+// else 0.
+// ismunchausen(1)=1; ismunchausen(3435)=1; ismunchausen(2)=0; ismunchausen(10)=0.
+fn digitpower(d: int) -> int {
+    if d == 0 {
+        return 0;
+    }
+    let mut result: int = 1;
+    let mut i: int = 0;
+    while i < d {
+        result = result * d;
+        i = i + 1;
+    }
+    return result;
+}
+
+fn ismunchausen(n: int) -> int {
+    if n < 0 {
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
+    let mut total: int = 0;
+    let mut rest: int = n;
+    while rest > 0 {
+        total = total + digitpower(rest % 10);
+        rest = rest / 10;
+    }
+    if total == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(ismunchausen(1));
+    println(ismunchausen(3435));
+    println(ismunchausen(2));
+    println(ismunchausen(10));
+}

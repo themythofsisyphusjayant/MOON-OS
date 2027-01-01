@@ -1,0 +1,26 @@
+// istrimorphic - daily-ten 1 Jan 2027 (OS track).
+// 1 if n cubed ends with the decimal form of n
+// (trimorphic), else 0.
+// istrimorphic(4)=1; istrimorphic(5)=1; istrimorphic(7)=0; istrimorphic(9)=1.
+fn istrimorphic(n: int) -> int {
+    if n < 0 {
+        return 0;
+    }
+    let mut scale: int = 10;
+    let mut rest: int = n / 10;
+    while rest > 0 {
+        scale = scale * 10;
+        rest = rest / 10;
+    }
+    if n * n * n % scale == n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(istrimorphic(4));
+    println(istrimorphic(5));
+    println(istrimorphic(7));
+    println(istrimorphic(9));
+}

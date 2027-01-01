@@ -1,0 +1,43 @@
+// isprimorial - daily-ten 1 Jan 2027 (OS track).
+// 1 if n is the product of the first k primes for some
+// k >= 1 (primorial), else 0.
+// isprimorial(2)=1; isprimorial(6)=1; isprimorial(30)=1; isprimorial(10)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn isprimorial(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut rest: int = n;
+    let mut p: int = 2;
+    while rest > 1 {
+        if rest % p != 0 {
+            return 0;
+        }
+        rest = rest / p;
+        p = p + 1;
+        while isprime(p) == 0 {
+            p = p + 1;
+        }
+    }
+    return 1;
+}
+
+fn main() {
+    println(isprimorial(2));
+    println(isprimorial(6));
+    println(isprimorial(30));
+    println(isprimorial(10));
+}
