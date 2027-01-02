@@ -1,0 +1,41 @@
+// islefttruncatableprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if n stays prime as its first decimal digit is
+// repeatedly removed (left-truncatable prime), else 0.
+// islefttruncatableprime(317)=1; islefttruncatableprime(113)=1; islefttruncatableprime(131)=0; islefttruncatableprime(239)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn islefttruncatableprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut scale: int = 10;
+    while scale <= n {
+        if isprime(n % scale) == 0 {
+            return 0;
+        }
+        scale = scale * 10;
+    }
+    if isprime(n) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(islefttruncatableprime(317));
+    println(islefttruncatableprime(113));
+    println(islefttruncatableprime(131));
+    println(islefttruncatableprime(239));
+}

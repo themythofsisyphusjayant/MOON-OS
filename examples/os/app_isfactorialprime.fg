@@ -1,0 +1,40 @@
+// isfactorialprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if n is prime and equals k! + 1 or k! - 1 for some
+// k >= 1 (factorial prime), else 0.
+// isfactorialprime(7)=1; isfactorialprime(23)=1; isfactorialprime(719)=1; isfactorialprime(11)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn isfactorialprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    let mut fact: int = 1;
+    let mut k: int = 1;
+    while fact <= n + 1 {
+        if n == fact + 1 || n == fact - 1 {
+            return 1;
+        }
+        k = k + 1;
+        fact = fact * k;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isfactorialprime(7));
+    println(isfactorialprime(23));
+    println(isfactorialprime(719));
+    println(isfactorialprime(11));
+}

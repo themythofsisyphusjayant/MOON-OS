@@ -1,0 +1,42 @@
+// issuperprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if n is prime and its index among the primes is
+// itself prime (superprime), else 0.
+// issuperprime(3)=1; issuperprime(11)=1; issuperprime(7)=0; issuperprime(13)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn issuperprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    let mut index: int = 0;
+    let mut m: int = 2;
+    while m <= n {
+        if isprime(m) == 1 {
+            index = index + 1;
+        }
+        m = m + 1;
+    }
+    if isprime(index) == 1 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(issuperprime(3));
+    println(issuperprime(11));
+    println(issuperprime(7));
+    println(issuperprime(13));
+}

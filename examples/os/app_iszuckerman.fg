@@ -1,0 +1,30 @@
+// iszuckerman - daily-ten 2 Jan 2027 (OS track).
+// 1 if n has no zero digit and is divisible by the
+// product of its decimal digits (Zuckerman number),
+// else 0.
+// iszuckerman(12)=1; iszuckerman(24)=1; iszuckerman(14)=0; iszuckerman(26)=0.
+fn iszuckerman(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let mut product: int = 1;
+    let mut rest: int = n;
+    while rest > 0 {
+        if rest % 10 == 0 {
+            return 0;
+        }
+        product = product * (rest % 10);
+        rest = rest / 10;
+    }
+    if n % product == 0 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(iszuckerman(12));
+    println(iszuckerman(24));
+    println(iszuckerman(14));
+    println(iszuckerman(26));
+}

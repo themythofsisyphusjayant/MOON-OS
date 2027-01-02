@@ -1,0 +1,38 @@
+// isrighttruncatableprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if n stays prime as its last decimal digit is
+// repeatedly removed (right-truncatable prime), else 0.
+// isrighttruncatableprime(239)=1; isrighttruncatableprime(293)=1; isrighttruncatableprime(27)=0; isrighttruncatableprime(251)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn isrighttruncatableprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut rest: int = n;
+    while rest > 0 {
+        if isprime(rest) == 0 {
+            return 0;
+        }
+        rest = rest / 10;
+    }
+    return 1;
+}
+
+fn main() {
+    println(isrighttruncatableprime(239));
+    println(isrighttruncatableprime(293));
+    println(isrighttruncatableprime(27));
+    println(isrighttruncatableprime(251));
+}

@@ -1,0 +1,28 @@
+// isrefactorable - daily-ten 2 Jan 2027 (OS track).
+// 1 if n is divisible by tau(n), its number of positive
+// divisors (refactorable), else 0.
+// isrefactorable(9)=1; isrefactorable(18)=1; isrefactorable(10)=0; isrefactorable(14)=0.
+fn isrefactorable(n: int) -> int {
+    if n <= 0 {
+        return 0;
+    }
+    let mut tau: int = 0;
+    let mut d: int = 1;
+    while d <= n {
+        if n % d == 0 {
+            tau = tau + 1;
+        }
+        d = d + 1;
+    }
+    if n % tau == 0 {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isrefactorable(9));
+    println(isrefactorable(18));
+    println(isrefactorable(10));
+    println(isrefactorable(14));
+}

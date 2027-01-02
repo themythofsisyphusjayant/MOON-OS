@@ -1,0 +1,53 @@
+// isstrongprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if prime n exceeds the average of the previous and
+// next primes (strong prime), else 0.
+// isstrongprime(11)=1; isstrongprime(17)=1; isstrongprime(5)=0; isstrongprime(7)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn prevprime(n: int) -> int {
+    let mut m: int = n - 1;
+    while m >= 2 && isprime(m) == 0 {
+        m = m - 1;
+    }
+    return m;
+}
+
+fn nextprime(n: int) -> int {
+    let mut m: int = n + 1;
+    while isprime(m) == 0 {
+        m = m + 1;
+    }
+    return m;
+}
+
+fn isstrongprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    if prevprime(n) < 2 {
+        return 0;
+    }
+    if prevprime(n) + nextprime(n) < 2 * n {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() {
+    println(isstrongprime(11));
+    println(isstrongprime(17));
+    println(isstrongprime(5));
+    println(isstrongprime(7));
+}

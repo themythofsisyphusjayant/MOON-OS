@@ -1,0 +1,56 @@
+// isprimorialprime - daily-ten 2 Jan 2027 (OS track).
+// 1 if n is prime and equals one more or one less than
+// a primorial (product of the first k primes), else 0.
+// isprimorialprime(7)=1; isprimorialprime(29)=1; isprimorialprime(31)=1; isprimorialprime(11)=0.
+fn isprime(n: int) -> int {
+    if n < 2 {
+        return 0;
+    }
+    let mut p: int = 2;
+    while p * p <= n {
+        if n % p == 0 {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+fn prevprime(n: int) -> int {
+    let mut m: int = n - 1;
+    while m >= 2 && isprime(m) == 0 {
+        m = m - 1;
+    }
+    return m;
+}
+
+fn nextprime(n: int) -> int {
+    let mut m: int = n + 1;
+    while isprime(m) == 0 {
+        m = m + 1;
+    }
+    return m;
+}
+
+fn isprimorialprime(n: int) -> int {
+    if isprime(n) == 0 {
+        return 0;
+    }
+    let mut primorial: int = 1;
+    let mut p: int = 2;
+    while primorial <= n + 1 {
+        primorial = primorial * p;
+        if n == primorial + 1 || n == primorial - 1 {
+            return 1;
+        }
+        p = nextprime(p);
+    }
+    return 0;
+}
+
+fn main() {
+    println(isprimorialprime(7));
+    println(isprimorialprime(29));
+    println(isprimorialprime(31));
+    println(isprimorialprime(11));
+}
